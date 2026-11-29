@@ -1,32 +1,42 @@
 {
-  "pins": {
-    "ledData": 6,
-    "i2s": {
-      "bck": 2,
-      "ws": 1,
-      "data": 3
+  "_note": "Documentation only; firmware uses config.h. GPIO numbers are board-specific.",
+  "boards": {
+    "esp32-s3-devkitc1-n32r16": {
+      "ledData1": 40,
+      "ledData2": 39,
+      "max98357Sd": 4,
+      "i2s": { "data": 5, "bck": 6, "ws": 7 },
+      "bmi270": { "cs": 10, "mosi": 11, "sck": 12, "miso": 13, "int1": 14 }
     },
-    "bmi270": {
-      "cs": 4,
-      "sck": 7,
-      "mosi": 8,
-      "miso": 9,
-      "int1": 43,
-      "int2": 44
+    "seeed_xiao_esp32s3": {
+      "ledData": 6,
+      "i2s": { "bck": 2, "ws": 1, "data": 3 },
+      "bmi270": { "cs": 4, "sck": 7, "mosi": 8, "miso": 9, "int1": 43, "int2": 44 }
+    },
+    "esp32-s3-devkitc1-n16r2": {
+      "ledData": 18,
+      "mpu9250": { "sda": 16, "scl": 17 }
     }
   },
   "sound": {
     "defaultVolume": 1,
     "maxVolume": 100,
+    "outputGain": 1.9952623,
     "defaultBlockSize": 128,
-    "sampleRate": 44100,
-    "numVoices": 8
+    "wavMaxRollingSpeed": 24.0
   },
-  "light": {
-    "ledCount": 18
-  },
+  "light": { "secondOutputEnabled": false },
+  "system": { "taskDelayMs": 1 },
   "motion": {
     "motionGain": 180.0,
-    "stationaryThreshold": 0.4
+    "stationaryThreshold": 0.4,
+    "audioSmoothing": 0.5,
+    "rollingSmoothing": 0.5
+  },
+  "energy": {
+    "inactivityMs": 60000,
+    "lostConnectionInactivityMs": 600000,
+    "batteryRefreshMs": 10000,
+    "interruptRetryMs": 1000
   }
 }

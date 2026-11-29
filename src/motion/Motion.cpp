@@ -1,10 +1,10 @@
 #include "Motion.h"
+#include "../configuration/config.h"
 
 #include <cmath>
 
 namespace {
 constexpr float DEGREES_TO_RADIANS = 0.01745329252f;
-constexpr float ROLLING_SPEED_SMOOTHING = 0.3f;
 }
 
 Motion::Motion(IMotionSensor &sensor, Orientation &orientation)
@@ -34,7 +34,7 @@ bool Motion::update() {
       const float speed = std::hypot(std::hypot(x, y), z) * DEGREES_TO_RADIANS;
       if (std::isfinite(speed)) {
         rollingSpeed_ = rollingSpeedValid_
-                            ? rollingSpeed_ + ROLLING_SPEED_SMOOTHING * (speed - rollingSpeed_)
+                            ? rollingSpeed_ + Config::Motion::ROLLING_SMOOTHING * (speed - rollingSpeed_)
                             : speed;
         rollingSpeedValid_ = true;
       } else {

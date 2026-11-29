@@ -17,12 +17,21 @@ struct Bmi270AudioSample {
     float accelZ = 0.0f;
 };
 
+struct Bmi270DataReadyStats {
+    uint32_t ready = 0;
+    uint32_t notReady = 0;
+    uint32_t errors = 0;
+    int8_t firstError = 0;
+};
+
 class Bmi270Sensor : public IMotionSensor, public IMotionInterrupt {
 public:
     bool begin() override;
     bool read(MotionSample& sample) override;
     bool connected() const;
     const Bmi270AudioSample& audioSample() const;
+    void beginDataReadyMeasurement();
+    Bmi270DataReadyStats endDataReadyMeasurement();
     void enableDataReadyInterrupt(bool enable);
     bool clearMotionInterrupt() override;
 
@@ -35,6 +44,8 @@ private:
     BMI270 bmi;
     Bmi270AudioSample currentSample;
     bool sensorConnected = false;
+    bool measuringDataReady = false;
+    Bmi270DataReadyStats dataReadyStats;
     float biasX = 0.0f;
     float biasY = 0.0f;
     float biasZ = 0.0f;

@@ -25,6 +25,34 @@ replayed, and logging returns to its default after a restart or deep-sleep
 wake. On BMI270 builds `P` separately toggles the periodic benchmark.
 The deep-sleep announcement is visible only while logging is enabled.
 
+On BMI270 builds, send `T` to run a one-shot three-second chain benchmark.
+It prints even when normal logging is off. Connect the app and enable audio
+first; otherwise the audio measurement has no samples. The report includes
+update rate, motion processing, audio-control update, actuator/LED-send time,
+and motion-start to DSP and I2S-write timing. Audio blocks use the latest
+motion update, so not every motion update produces a separate audio sample.
+The same measurement reports update interval, BMI270 gyro data-ready status
+immediately before each sensor read, completed audio write attempts and
+failures, render-deadline misses, audio-render lock contention, and BLE
+connection/disconnection events during the window. Gyro status requires an
+extra SPI read only during the test, so the benchmark itself affects timing;
+a sample can arrive between the status check and the data read. Data-ready
+does not reveal how many samples were overwritten between reads.
+Render-deadline misses compare render computation time with the nominal
+block duration; they are not actual I2S underrun or audible dropout counts.
+BLE radio packet loss is not exposed by this measurement.
+I2S write completion does not mean sound has reached the speaker; LED send
+completion excludes the LED latch delay. The sensor's internal sampling/filter
+latency is also not included, and the reported update rate does not guarantee
+a fresh sensor sample on every iteration. Hardware instrumentation is needed
+for true movement-to-light and movement-to-sound latency. The older `P`
+interrupt-latency figures do not apply on the DevKit, where INT1 is reserved
+for motion wake.
+
+The BMI270 system task delay is set to 1 ms in `Config::System::TASK_DELAY_MS`
+(previously 5 ms); changing it requires a firmware rebuild. The complete
+update cycle also includes sensor processing, LED transmission and scheduling.
+
 All three board profiles are stored in `boards/`. The N16R2 and XIAO profiles
 match the installed pioarduino platform 55.3.311 profiles; local profiles take
 precedence over platform profiles and must be reviewed when upgrading the
@@ -41,7 +69,8 @@ All three boards use the same model in `src/` and the same `src/main.cpp`:
   (`-DVISIOBALL_BMI270`). Upload the audio files to LittleFS with
   `pio run -e seeed_xiao_esp32s3 -t uploadfs` before starting the firmware.
 - `esp32-s3-devkitc1-n32r16`: the ESP32-S3-DevKitC-1 v1.1 BMI270, audio and
-  BLE build. GPIO 40 drives all 72 LEDs; GPIO 39 also drives LEDs 37-72.
+  BLE build. GPIO 40 drives all 72 LEDs. GPIO 39 can optionally drive LEDs
+  37-72 by enabling `Config::Light::SECOND_OUTPUT_ENABLED` and rebuilding.
   Upload the audio files to LittleFS with
   `pio run -e esp32-s3-devkitc1-n32r16 -t uploadfs`.
   This board uses `partitions-n32r16.csv` for the larger audio filesystem.
@@ -107,8 +136,8 @@ six-channel driver.
 ### ESP32-S3-DevKitC-1 v1.1 pinout
 
 Select the `esp32-s3-devkitc1-n32r16` PlatformIO environment. The firmware uses
-the Fusion 72-LED position map. GPIO 40 sends LEDs 1-72 and GPIO 39 sends a
-duplicate of LEDs 37-72:
+the Fusion 72-LED position map. GPIO 40 sends LEDs 1-72; GPIO 39 is disabled by
+default and can send a duplicate of LEDs 37-72:
 
 | ESP32-S3 pin | Component | Component pin | Note |
 |---|---|---|---|
@@ -125,7 +154,7 @@ duplicate of LEDs 37-72:
 | GPIO 13 | BMI270 | SDO / MISO | SPI MISO |
 | GPIO 14 | BMI270 | INT1 | Active-high any-motion interrupt |
 | GPIO 40 | SK6812 LED 1 | DIN | Add 330-470 ohm series resistor near first LED |
-| GPIO 39 | SK6812 LED 37 (split wiring only) | DIN | Add 330-470 ohm series resistor near first LED |
+| GPIO 39 | SK6812 LED 37 (optional split wiring) | DIN | Enable second output in config; add 330-470 ohm series resistor |
 
 The DevKit enters deep sleep after 60 seconds without BMI270 INT1 motion when
 disconnected deliberately, or after ten consecutive minutes without motion
@@ -134,7 +163,8 @@ GPIO 14; the BMI270 must remain powered during sleep. Wake restarts the
 firmware, including sensor calibration and BLE initialization. The XIAO and
 MPU9250 builds do not use this deep-sleep policy. Change the timeouts in the
 `Energy` section of `src/configuration/config.h` and rebuild the firmware;
-`config.json` is not loaded by the firmware.
+`config.json` is a documentation-only snapshot and is not loaded by the
+firmware; update it when changing `config.h`.
 
 The app sends `DISCONNECT` before a deliberate disconnect; a disconnect without
 that command is treated as unexpected. If a disconnect attempt fails while
@@ -143,9 +173,21 @@ app and firmware for this distinction. Automatic reconnection requires the
 app to be running and is subject to OS and browser background restrictions.
 
 For a single 72-LED chain, connect GPIO 40 to LED 1 and leave GPIO 39
-unconnected. For two 36-LED strings, connect GPIO 40 to LED 1 and GPIO 39 to
-LED 37. Do not connect GPIO 39 to LED 37 when LED 36's output is connected to
-LED 37's input: each LED data input must have only one driver.
+unconnected. For two 36-LED strings, set `Config::Light::SECOND_OUTPUT_ENABLED`
+to `true`, rebuild and flash the firmware, then connect GPIO 40 to LED 1 and
+GPIO 39 to LED 37. GPIO 40 still sends all 72 positions. Do not connect GPIO 39
+to LED 37 when LED 36's output is connected to LED 37's input: each LED data
+input must have only one driver. Separate strings do not increase the available
+power by themselves; size the power supply and wiring for the total LED load.
+The optional outputs are sent sequentially, not in parallel. A 72-pixel GRB
+frame at 800 kHz alone takes about 2.16 ms on the wire, excluding overhead.
+
+The system task samples motion and publishes the latest audio controls before
+updating the LEDs; the separate audio task can render while LEDs are sent.
+`Config::Motion::AUDIO_SMOOTHING` controls filtering of BMI270 audio motion
+inputs, and `ROLLING_SMOOTHING` controls the WAV rolling-speed input. Values
+near 1 react faster but can be noisier; 0.3 restores the previous filtering.
+These settings do not change the orientation filter used for the LEDs.
 
 Power distribution as provided: battery/HW-373 B+ to the ESP32-S3 5V/VIN,
 MAX98357A VIN and both LED-string VDD/5V pins; battery/HW-373 B- to ESP32-S3,
@@ -199,9 +241,17 @@ status byte 5 only after success. On load failure it logs the error and reports
 The app waits up to 15 seconds for the selected index before sending `PLAY`.
 Selection itself does not unmute audio. `PAUSE` mutes it; `VOL:0` through
 `VOL:100` change master volume. The catalog transfers metadata, not audio.
+`PING` is a no-op used for a BLE write-with-response connectivity check; its
+GATT response confirms the write, not a separate firmware-level response or
+the ball's location. The radar starts and stops checks as it opens and closes.
+`PING_STOP` is accepted for compatibility and has no effect on the ball.
 While a file is being loaded, the audio task streams silence. Only one
 file-backed effect is kept in memory at a time; switching WAV tracks restarts
 the new track at its beginning, using the existing output sample rate.
+If a WAV allocation fails, the serial log reports the required size, total
+free PSRAM and largest contiguous PSRAM block. A large file needs a contiguous
+block and at least 256 KB of PSRAM to remain free; free memory can be
+fragmented even when its total is sufficient.
 
 The app reads the catalog on native BLE and Web Bluetooth, and supports status
 v1 for older devices, but file selection requires this catalog and status v2.
@@ -220,7 +270,7 @@ Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:
 B01-B36 and indices 36-71 to T01-T36. Confirm the sensor orientation and LED
 wiring on hardware. With one 72-LED string, `SingleLED` selects one LED across
 the whole array. On the DevKit v1.1, the output adapter sends indices 0-71 to
-GPIO 40 and duplicates indices 36-71 on GPIO 39.
+GPIO 40 and can duplicate indices 36-71 on GPIO 39 when enabled.
 Power the LED strip from a separate 5 V supply and connect its ground to XIAO
 ground.
 

@@ -53,12 +53,15 @@ const char* WavDSP::path(int index) const {
 
 bool WavDSP::initialize(const char* wavPath, float outputRate) {
     if (!source.loadFromFile(wavPath, true)) return false;
+    restart(outputRate);
+    return true;
+}
 
+void WavDSP::restart(float outputRate) {
     float rate = (float)source.getSampleRate();
     voice.init(&source, outputRate > 0.0f ? outputRate : rate);
     voice.setEnvelope(0.005f, 0.05f, 1.0f, 0.2f);
     voice.noteOn(1.0f, 12000.0f);
-    return true;
 }
 
 void WavDSP::start() {

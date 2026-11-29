@@ -35,6 +35,20 @@ struct BenchmarkStats {
     int64_t idealBlockTimeUs;
 };
 
+struct AudioChainStats {
+    uint32_t samples = 0;
+    uint32_t blocks = 0;
+    uint32_t renderDeadlineMisses = 0;
+    uint32_t renderLockBusy = 0;
+    uint32_t writeFailures = 0;
+    int64_t renderStartTotalUs = 0;
+    int64_t renderStartMaxUs = 0;
+    int64_t bufferReadyTotalUs = 0;
+    int64_t bufferReadyMaxUs = 0;
+    int64_t writeReturnTotalUs = 0;
+    int64_t writeReturnMaxUs = 0;
+};
+
 class Sound final : public IActuator {
 public:
     explicit Sound(ISoundOutput& output);
@@ -62,7 +76,10 @@ public:
 
     void setMasterVolume(float volumePercent);
     float getMasterVolume() const;
-    void updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now);
+    void updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now,
+                      int64_t measurementStartUs = 0);
+    void beginChainMeasurement();
+    AudioChainStats endChainMeasurement();
     void resetRollingSpeed();
     void triggerHeartbeat(float intensity = 0.5f);
     bool update() override;
@@ -77,7 +94,8 @@ public:
     int getBlockSize() const;
 
 private:
-    void renderAudioBlock(float* output, int sampleCount);
+    bool renderAudioBlock(float* output, int sampleCount, int64_t& measurementStartUs,
+                          int64_t& measurementRenderStartUs, uint32_t& measurementGeneration);
 
     WavDSP wavDsp;
     SoundFont soundFont;
@@ -103,6 +121,11 @@ private:
     volatile int64_t currentInterruptTimestamp;
     volatile int64_t currentAudioStartTimestamp;
     BenchmarkStats stats;
+    AudioChainStats audioChainStats;
+    bool chainMeasurementActive = false;
+    uint32_t chainMeasurementGeneration = 0;
+    int64_t pendingMeasurementStartUs = 0;
+    uint32_t pendingMeasurementGeneration = 0;
     int64_t streamStartUs = 0;
     portMUX_TYPE statsMux;
     TaskHandle_t audioTaskHandle;

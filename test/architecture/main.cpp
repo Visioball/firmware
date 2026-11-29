@@ -44,9 +44,12 @@ class FakeSoundActuator : public IActuator {
 public:
   bool update() override {
     ++updateCount;
+    if (observedOutput) showCountAtUpdate = observedOutput->showCount;
     return succeeds;
   }
   int updateCount = 0;
+  FakeLightOutput *observedOutput = nullptr;
+  int showCountAtUpdate = -1;
   bool succeeds = true;
 };
 
@@ -123,6 +126,8 @@ void testLEDOutput() {
   LEDOutput singleOutput(single);
   singleOutput.setPixel(71, {1, 2, 3, 4});
   assert(single.pixels[71] == single.Color(1, 2, 3, 4));
+  singleOutput.show();
+  assert(single.showCount == 1 && second.showCount == 1);
 }
 
 void testRollingSpeed() {
@@ -163,7 +168,10 @@ void testRollingSpeed() {
   sensor.nextSample.timestampMs = 0;
   sensor.nextSample.gyroscope = {0, 180, 0};
   assert(motion.update());
-  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.3f * 3.14159265f) < 0.001f);
+  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.5f * 3.14159265f) < 0.001f);
+  sensor.nextSample.timestampMs = 0;
+  assert(motion.update());
+  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.75f * 3.14159265f) < 0.001f);
 }
 
 int main() {
@@ -408,7 +416,11 @@ int main() {
   light.setEffect(solid);
   light.setEnabled(true);
   const int previousShows = output.showCount;
-  assert(ball.update());
+  sound.observedOutput = &output;
+  assert(ball.updateMotion());
+  assert(sound.updateCount == 0 && output.showCount == previousShows);
+  assert(ball.updateActuators());
+  assert(sound.showCountAtUpdate == previousShows);
   assert(output.showCount == previousShows + 1);
   assert(sound.updateCount == 1);
 

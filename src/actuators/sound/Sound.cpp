@@ -32,10 +32,12 @@ bool Sound::init(const char* wavPath, int blockSize) {
         LOG_PRINTLN("[SOUND] Unable to load WAV source");
         return false;
     }
-    wavLoaded = true;
     wavDsp.scanFiles();
     for (int i = 0; i < wavDsp.count(); ++i) {
-        if (strcmp(wavDsp.path(i), wavPath) == 0) selectedWav = i;
+        if (strcmp(wavDsp.path(i), wavPath) == 0) {
+            selectedWav = i;
+            wavLoaded = true;
+        }
     }
     stats.sampleRate = wavDsp.sampleRate();
     stats.blockSize = currentBlockSize;
@@ -90,14 +92,19 @@ bool Sound::selectEffectIndex(int index) {
         if (!selectSoundFontIndex(index)) return false;
         setEffectType(SoundEffectType::SoundFont);
     } else if (index < count + wavDsp.count()) {
+        const int wavIndex = index - count;
         xSemaphoreTake(effectMutex, portMAX_DELAY);
         activeEffect = nullptr;
         currentMode = SoundEffectType::Silent;
         selectedEffectIndex = -1;
         soundFont.clear();
         soundFontLoaded = false;
-        selectedWav = index - count;
-        wavLoaded = wavDsp.initialize(wavDsp.path(selectedWav), stats.sampleRate);
+        if (!wavLoaded || selectedWav != wavIndex) {
+            selectedWav = wavIndex;
+            wavLoaded = wavDsp.initialize(wavDsp.path(selectedWav), stats.sampleRate);
+        } else {
+            wavDsp.restart(stats.sampleRate);
+        }
         if (!wavLoaded) {
             LOG_PRINTF("[SOUND] Failed to load WAV: %s\n", wavDsp.path(selectedWav));
         }
@@ -130,10 +137,19 @@ void Sound::triggerMotionInterrupt(int64_t timestamp) {
     if (audioTaskHandle) vTaskNotifyGiveFromISR(audioTaskHandle, nullptr);
 }
 
-void Sound::updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now) {
+void Sound::updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now,
+                         int64_t measurementStartUs) {
     xSemaphoreTake(effectMutex, portMAX_DELAY);
     wavDsp.setRollingSpeed(rollingSpeed);
     if (activeEffect) activeEffect->update(movement, roll, pitch);
+    if (measurementStartUs) {
+        taskENTER_CRITICAL(&statsMux);
+        if (chainMeasurementActive) {
+            pendingMeasurementStartUs = measurementStartUs;
+            pendingMeasurementGeneration = chainMeasurementGeneration;
+        }
+        taskEXIT_CRITICAL(&statsMux);
+    }
     xSemaphoreGive(effectMutex);
 
     if (movement > Config::Motion::STATIONARY_THRESHOLD) {
@@ -142,6 +158,22 @@ void Sound::updateMotion(float movement, float roll, float pitch, float rollingS
         lastHeartbeatCycleTime = now;
         triggerHeartbeat(0.5f);
     }
+}
+
+void Sound::beginChainMeasurement() {
+    taskENTER_CRITICAL(&statsMux);
+    ++chainMeasurementGeneration;
+    audioChainStats = {};
+    chainMeasurementActive = true;
+    taskEXIT_CRITICAL(&statsMux);
+}
+
+AudioChainStats Sound::endChainMeasurement() {
+    taskENTER_CRITICAL(&statsMux);
+    chainMeasurementActive = false;
+    const AudioChainStats result = audioChainStats;
+    taskEXIT_CRITICAL(&statsMux);
+    return result;
 }
 
 void Sound::resetRollingSpeed() {
@@ -232,14 +264,20 @@ void Sound::setEffectType(SoundEffectType type) {
     }
 }
 
-void Sound::renderAudioBlock(float* output, int count) {
+bool Sound::renderAudioBlock(float* output, int count, int64_t& measurementStartUs,
+                             int64_t& measurementRenderStartUs, uint32_t& measurementGeneration) {
     memset(output, 0, count * sizeof(float));
     // Keep streaming silence while a control operation loads a SoundFont.
-    if (xSemaphoreTake(effectMutex, 0) != pdTRUE) return;
+    if (xSemaphoreTake(effectMutex, 0) != pdTRUE) return false;
     if (activeEffect && enabled) {
+        measurementStartUs = pendingMeasurementStartUs;
+        measurementGeneration = pendingMeasurementGeneration;
+        pendingMeasurementStartUs = 0;
+        if (measurementStartUs) measurementRenderStartUs = esp_timer_get_time();
         activeEffect->render(output, count, stats.sampleRate, masterVolume);
     }
     xSemaphoreGive(effectMutex);
+    return true;
 }
 
 void Sound::renderTaskLoop() {
@@ -260,7 +298,12 @@ void Sound::renderTaskLoop() {
             }
         }
         const int count = currentBlockSize;
-        renderAudioBlock(blockBuffer, count);
+        int64_t measurementStartUs = 0;
+        int64_t measurementRenderStartUs = 0;
+        uint32_t measurementGeneration = 0;
+        const bool renderLockAcquired = renderAudioBlock(
+            blockBuffer, count, measurementStartUs, measurementRenderStartUs,
+            measurementGeneration);
         const int64_t blockEnd = esp_timer_get_time();
         const int64_t duration = blockEnd - blockStart;
         int peak = 0;
@@ -273,12 +316,34 @@ void Sound::renderTaskLoop() {
             sum += magnitude;
         }
         size_t bytesWritten = 0;
-        if (!output.write(pcm, count, speakers, bytesWritten)) {
+        const bool writeSucceeded = output.write(pcm, count, speakers, bytesWritten);
+        const int64_t writeReturned = measurementStartUs ? esp_timer_get_time() : 0;
+        taskENTER_CRITICAL(&statsMux);
+        if (chainMeasurementActive) {
+            ++audioChainStats.blocks;
+            if (!renderLockAcquired) ++audioChainStats.renderLockBusy;
+            if (duration > stats.idealBlockTimeUs) ++audioChainStats.renderDeadlineMisses;
+            if (!writeSucceeded) ++audioChainStats.writeFailures;
+        }
+        if (!writeSucceeded) {
+            taskEXIT_CRITICAL(&statsMux);
             running = false;
             LOG_PRINTLN("[SOUND] Renderer stopped after output failure");
             return;
         }
-        taskENTER_CRITICAL(&statsMux);
+        if (measurementStartUs && chainMeasurementActive &&
+            measurementGeneration == chainMeasurementGeneration) {
+            const int64_t toRender = measurementRenderStartUs - measurementStartUs;
+            const int64_t toBuffer = blockEnd - measurementStartUs;
+            const int64_t toWrite = writeReturned - measurementStartUs;
+            audioChainStats.samples++;
+            audioChainStats.renderStartTotalUs += toRender;
+            audioChainStats.renderStartMaxUs = max(audioChainStats.renderStartMaxUs, toRender);
+            audioChainStats.bufferReadyTotalUs += toBuffer;
+            audioChainStats.bufferReadyMaxUs = max(audioChainStats.bufferReadyMaxUs, toBuffer);
+            audioChainStats.writeReturnTotalUs += toWrite;
+            audioChainStats.writeReturnMaxUs = max(audioChainStats.writeReturnMaxUs, toWrite);
+        }
         if (triggered) {
             const int64_t latency = blockEnd - interruptTimestamp;
             stats.triggerCount++;

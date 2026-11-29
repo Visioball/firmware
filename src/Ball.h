@@ -15,5 +15,7 @@ public:
 
   bool begin();
   bool update();
+  bool updateMotion();
+  bool updateActuators();
   Motion &motion();
 };

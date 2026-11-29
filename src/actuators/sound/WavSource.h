@@ -60,14 +60,17 @@ public:
             return false;
         }
 
-        // Size the buffer to the largest free PSRAM block (leave 256 KB margin)
         size_t bufferBytes = 0;
+        size_t psramFree = 0;
+        size_t psramLargest = 0;
         if (preferPsram && psramFound()) {
-            size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-            size_t usable = (largest > 256 * 1024) ? (largest - 256 * 1024) : 0;
-            bufferBytes = monoBytes <= usable ? monoBytes : 0;
-            bufferBytes &= ~1u;
-            if (bufferBytes >= 2) {
+            const uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+            psramFree = heap_caps_get_free_size(caps);
+            psramLargest = heap_caps_get_largest_free_block(caps);
+            const size_t reserve = 256 * 1024;
+            if (psramLargest >= monoBytes && psramFree >= monoBytes &&
+                psramFree - monoBytes >= reserve) {
+                bufferBytes = monoBytes;
                 ramSamples = (int16_t*)heap_caps_malloc(bufferBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
                 if (ramSamples) {
                     inPsram = true;
@@ -85,7 +88,10 @@ public:
             ownsSamples = ramSamples != nullptr;
         }
         if (!ramSamples) {
-            snprintf(loadLog, sizeof(loadLog), "malloc FAILED (%u KB)", (unsigned)(monoBytes / 1024));
+            snprintf(loadLog, sizeof(loadLog),
+                     "malloc FAILED (need %u KB, PSRAM free %u KB, largest %u KB)",
+                     (unsigned)(monoBytes / 1024), (unsigned)(psramFree / 1024),
+                     (unsigned)(psramLargest / 1024));
             LOG_PRINTF("[WAV] %s\n", loadLog);
             f.close();
             return false;

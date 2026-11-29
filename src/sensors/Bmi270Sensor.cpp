@@ -5,7 +5,6 @@
 
 namespace {
 constexpr uint32_t SPI_CLOCK_FREQUENCY = 10000000;
-constexpr float SMOOTHING_ALPHA = 0.3f;
 }
 
 bool Bmi270Sensor::begin() {
@@ -14,17 +13,17 @@ bool Bmi270Sensor::begin() {
     LOG_PRINTLN("\n========================================");
     LOG_PRINTLN("[BMI270] Initializing Motion Sensor via high-speed SPI...");
 
-    pinMode(PIN_BMI270_CS, OUTPUT);
-    digitalWrite(PIN_BMI270_CS, HIGH);
+    pinMode(Config::Pins::BMI270_CS, OUTPUT);
+    digitalWrite(Config::Pins::BMI270_CS, HIGH);
     delay(10);
 
-    SPI.begin(PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_BMI270_CS);
+    SPI.begin(Config::Pins::SPI_SCK, Config::Pins::SPI_MISO, Config::Pins::SPI_MOSI, Config::Pins::BMI270_CS);
     delay(5);
 
-    int8_t status = bmi.beginSPI(PIN_BMI270_CS, SPI_CLOCK_FREQUENCY, SPI);
+    int8_t status = bmi.beginSPI(Config::Pins::BMI270_CS, SPI_CLOCK_FREQUENCY, SPI);
     if (status != BMI2_OK) {
         LOG_PRINTF("[BMI270] 10 MHz returned %d, attempting 4 MHz fallback...\n", status);
-        status = bmi.beginSPI(PIN_BMI270_CS, 4000000, SPI);
+        status = bmi.beginSPI(Config::Pins::BMI270_CS, 4000000, SPI);
     }
 
     if (status != BMI2_OK) {
@@ -59,6 +58,19 @@ bool Bmi270Sensor::begin() {
 bool Bmi270Sensor::update() {
     if (!sensorConnected) return false;
 
+    if (measuringDataReady) {
+        uint8_t status = 0;
+        const int8_t result = bmi.getStatus(&status);
+        if (result != BMI2_OK) {
+            if (dataReadyStats.errors == 0) dataReadyStats.firstError = result;
+            ++dataReadyStats.errors;
+        } else if (status & BMI2_DRDY_GYR) {
+            ++dataReadyStats.ready;
+        } else {
+            ++dataReadyStats.notReady;
+        }
+    }
+
     float gyroX = 0.0f;
     float gyroY = 0.0f;
     float gyroZ = 0.0f;
@@ -80,14 +92,15 @@ bool Bmi270Sensor::update() {
         float pitch = atan2f(-currentSample.accelX,
                              sqrtf(currentSample.accelY * currentSample.accelY +
                                    currentSample.accelZ * currentSample.accelZ)) * RAD_TO_DEG;
-        smoothRoll = (1.0f - SMOOTHING_ALPHA) * smoothRoll + SMOOTHING_ALPHA * roll;
-        smoothPitch = (1.0f - SMOOTHING_ALPHA) * smoothPitch + SMOOTHING_ALPHA * pitch;
+        const float alpha = Config::Motion::AUDIO_SMOOTHING;
+        smoothRoll = (1.0f - alpha) * smoothRoll + alpha * roll;
+        smoothPitch = (1.0f - alpha) * smoothPitch + alpha * pitch;
         currentSample.roll = smoothRoll - rollReference;
         currentSample.pitch = smoothPitch - pitchReference;
     }
 
     float gyroMagnitude = sqrtf(gyroX * gyroX + gyroY * gyroY + gyroZ * gyroZ);
-    smoothGyro = (1.0f - SMOOTHING_ALPHA) * smoothGyro + SMOOTHING_ALPHA * gyroMagnitude;
+    smoothGyro += Config::Motion::AUDIO_SMOOTHING * (gyroMagnitude - smoothGyro);
     currentSample.angularSpeed = smoothGyro;
     currentSample.angularVelocityZ = gyroZ;
     return true;
@@ -107,6 +120,16 @@ bool Bmi270Sensor::connected() const {
 
 const Bmi270AudioSample& Bmi270Sensor::audioSample() const {
     return currentSample;
+}
+
+void Bmi270Sensor::beginDataReadyMeasurement() {
+    dataReadyStats = {};
+    measuringDataReady = true;
+}
+
+Bmi270DataReadyStats Bmi270Sensor::endDataReadyMeasurement() {
+    measuringDataReady = false;
+    return dataReadyStats;
 }
 
 void Bmi270Sensor::enableDataReadyInterrupt(bool enable) {

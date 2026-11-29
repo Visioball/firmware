@@ -11,6 +11,7 @@ public:
     const char* name(int index) const;
     const char* path(int index) const;
     bool initialize(const char* wavPath, float outputRate = 0.0f);
+    void restart(float outputRate);
     void unload() { source.freeBuffer(); }
     void start() override;
     void update(float, float, float) override {}

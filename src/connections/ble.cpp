@@ -32,6 +32,8 @@ portMUX_TYPE linkMux = portMUX_INITIALIZER_UNLOCKED;
 BleLinkState linkState = BleLinkState::Disconnected;
 bool manualDisconnectRequested = false;
 uint32_t manualDisconnectRequestedAt = 0;
+bool measuringBle = false;
+BleMeasurement bleMeasurement;
 
 bool queueConfiguration(const ConfigurationUpdate& update) {
     if (!configurationQueue || xQueueSend(configurationQueue, &update, 0) != pdTRUE) {
@@ -66,15 +68,7 @@ void receiveConfigurationChunk(const String& chunk) {
 }
 }
 
-static int song = 0;
-static const int songAmount = 5;
-
 std::atomic<bool> isPlayingBLE{false};
-bool isSleepingBLE = false;
-
-int GetCurrentSong() {
-    return song;
-}
 
 bool IsPlayingBLE() {
     return isPlayingBLE.load();
@@ -86,10 +80,6 @@ float GetReceivedVolume() {
 
 bool receiveConfiguration(ConfigurationUpdate& update) {
     return configurationQueue && xQueueReceive(configurationQueue, &update, 0) == pdTRUE;
-}
-
-bool IsSleepingBLE() {
-    return isSleepingBLE;
 }
 
 void sendBattery(uint8_t percent) {
@@ -115,6 +105,7 @@ class ServerCallbacks : public BLEServerCallbacks {
         portENTER_CRITICAL(&linkMux);
         linkState = BleLinkState::Connected;
         manualDisconnectRequested = false;
+        if (measuringBle) ++bleMeasurement.connections;
         portEXIT_CRITICAL(&linkMux);
         LOG_PRINTLN("[BLE] Client connected");
     }
@@ -132,6 +123,10 @@ class ServerCallbacks : public BLEServerCallbacks {
         manualDisconnectRequested = false;
         linkState = anotherClientConnected ? BleLinkState::Connected :
                     manual ? BleLinkState::Disconnected : BleLinkState::Lost;
+        if (measuringBle) {
+            ++bleMeasurement.disconnections;
+            if (!manual && !anotherClientConnected) ++bleMeasurement.unexpectedLosses;
+        }
         portEXIT_CRITICAL(&linkMux);
         if (manual && !anotherClientConnected) isPlayingBLE.store(false);
         configurationBuffer = "";
@@ -203,41 +198,14 @@ class CharCallbacks : public BLECharacteristicCallbacks {
             manualDisconnectRequested = false;
             portEXIT_CRITICAL(&linkMux);
             LOG_PRINTLN("[CMD] Manual disconnect cancelled");
-        } else if (value == "SLEEP") {
-            if (isSleepingBLE) return;
-            isSleepingBLE = true;
-            LOG_PRINTLN("[CMD] SLEEP -> entering sleep mode");
-        } else if (value == "WAKE") {
-            if (!isSleepingBLE) return;
-            isSleepingBLE = false;
-            LOG_PRINTLN("[CMD] WAKE -> waking up");
+        } else if (value == "PING" || value == "PING_STOP") {
+            return;
         } else if (value == "PAUSE") {
             if (!isPlayingBLE.exchange(false)) return;
             LOG_PRINTLN("[CMD] PAUSE -> paused");
         } else if (value == "PLAY") {
             if (isPlayingBLE.exchange(true)) return;
             LOG_PRINTLN("[CMD] PLAY -> playing");
-        } else if (value == "NEXT") {
-            song = (song + 1) % songAmount;
-            LOG_PRINTF("[CMD] NEXT -> song %d\n", song);
-        } else if (value == "PREV") {
-            song = (song - 1 + songAmount) % songAmount;
-            LOG_PRINTF("[CMD] PREV -> song %d\n", song);
-        } else if (value == "SONG1") {
-            song = 0;
-            LOG_PRINTLN("[CMD] SONG1");
-        } else if (value == "SONG2") {
-            song = 1;
-            LOG_PRINTLN("[CMD] SONG2");
-        } else if (value == "SONG3") {
-            song = 2;
-            LOG_PRINTLN("[CMD] SONG3");
-        } else if (value == "SONG4") {
-            song = 3;
-            LOG_PRINTLN("[CMD] SONG4");
-        } else if (value == "SONG5") {
-            song = 4;
-            LOG_PRINTLN("[CMD] SONG5");
         } else {
             LOG_PRINTF("[CMD] Unknown: %s\n", value.c_str());
         }
@@ -344,4 +312,21 @@ BleLinkState bleLinkState() {
     const BleLinkState state = linkState;
     portEXIT_CRITICAL(&linkMux);
     return state;
+}
+
+void beginBleMeasurement() {
+    portENTER_CRITICAL(&linkMux);
+    bleMeasurement = {};
+    bleMeasurement.connectedAtStart = linkState == BleLinkState::Connected;
+    measuringBle = true;
+    portEXIT_CRITICAL(&linkMux);
+}
+
+BleMeasurement endBleMeasurement() {
+    portENTER_CRITICAL(&linkMux);
+    measuringBle = false;
+    bleMeasurement.connectedAtEnd = linkState == BleLinkState::Connected;
+    const BleMeasurement result = bleMeasurement;
+    portEXIT_CRITICAL(&linkMux);
+    return result;
 }

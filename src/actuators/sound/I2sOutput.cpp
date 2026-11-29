@@ -22,9 +22,9 @@ bool I2sOutput::begin(uint32_t sampleRate, int blockSize) {
                                                          I2S_SLOT_MODE_STEREO),
             .gpio_cfg = {
                 .mclk = I2S_GPIO_UNUSED,
-                .bclk = static_cast<gpio_num_t>(PIN_I2S_BCK),
-                .ws = static_cast<gpio_num_t>(PIN_I2S_WS),
-                .dout = static_cast<gpio_num_t>(PIN_I2S_DATA),
+                .bclk = static_cast<gpio_num_t>(Config::Pins::I2S_BCK),
+                .ws = static_cast<gpio_num_t>(Config::Pins::I2S_WS),
+                .dout = static_cast<gpio_num_t>(Config::Pins::I2S_DATA),
                 .din = I2S_GPIO_UNUSED,
                 .invert_flags = {},
             },
