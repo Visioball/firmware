@@ -18,6 +18,18 @@ The board is selected with the PlatformIO environment, defined in
   (the folder icon with the env name) to pick the board for build,
   upload and monitor.
 
+Startup messages are printed at 115200 baud. Once startup completes, project
+serial logging is off by default. Send `L` in the serial monitor to switch it
+on or off; each command prints a confirmation. Startup messages are not
+replayed, and logging returns to its default after a restart or deep-sleep
+wake. On BMI270 builds `P` separately toggles the periodic benchmark.
+The deep-sleep announcement is visible only while logging is enabled.
+
+All three board profiles are stored in `boards/`. The N16R2 and XIAO profiles
+match the installed pioarduino platform 55.3.311 profiles; local profiles take
+precedence over platform profiles and must be reviewed when upgrading the
+platform. Project-specific pin assignments remain in `src/configuration/config.h`.
+
 ## Build configurations
 
 All three boards use the same model in `src/` and the same `src/main.cpp`:
@@ -49,16 +61,24 @@ and enabled state.
 The light output scales the requested intensity (0-255) to a maximum brightness
 of 100/255 on every board, regardless of its source. BLE status reports the
 requested intensity, so 100% in the app corresponds to the safe maximum.
-The BMI270 builds switch the light off when no BLE client is connected and
-restore the configured light status on connection. This does not yet put the
-device to sleep or stop the audio.
+The BMI270 builds switch the light off after a deliberate BLE disconnect and
+restore the configured light status on connection. On unexpected connection
+loss, the current light and audio settings are retained while advertising
+continues for reconnection.
 
 The BMI270 builds start with audio muted and BLE available. Write the text
 `PLAY` to the BLE command characteristic to enable audio, or `PAUSE` to mute
 it again. The initial volume is 1%; volume and audio mode changes via BLE or
-serial do not unmute it. Audio remains enabled after a BLE disconnect until
-`PAUSE` or a restart. This quiet mode still runs the audio and I2S tasks; it
-is not a power-saving sleep mode. Tap gesture controls are not used.
+serial do not unmute it. A deliberate disconnect pauses audio; unexpected loss
+does not. Audio and I2S tasks continue while the device is awake.
+Tap gesture controls are not used.
+
+`Config::Sound::OUTPUT_GAIN` in `src/configuration/config.h` applies digital
+gain to every sound mode at all app volume levels. The default 1.995 is +6 dB;
+set it to 1.0 for no extra gain and rebuild. Samples are capped at the 16-bit
+output limits, so loud material can clip and distort. Digital gain cannot
+exceed the amplifier's physical output limit. Start at a low app volume when
+testing.
 
 In WAV mode, the motion engine estimates rolling speed from the gyroscope
 component perpendicular to gravity. The WAV always plays forwards: below
@@ -103,8 +123,24 @@ duplicate of LEDs 37-72:
 | GPIO 11 | BMI270 | SDA / MOSI | SPI MOSI |
 | GPIO 12 | BMI270 | SCL / SCK | SPI clock |
 | GPIO 13 | BMI270 | SDO / MISO | SPI MISO |
+| GPIO 14 | BMI270 | INT1 | Active-high any-motion interrupt |
 | GPIO 40 | SK6812 LED 1 | DIN | Add 330-470 ohm series resistor near first LED |
 | GPIO 39 | SK6812 LED 37 (split wiring only) | DIN | Add 330-470 ohm series resistor near first LED |
+
+The DevKit enters deep sleep after 60 seconds without BMI270 INT1 motion when
+disconnected deliberately, or after ten consecutive minutes without motion
+after an unexpected loss. Motion resets the timer and wakes the ESP32 via
+GPIO 14; the BMI270 must remain powered during sleep. Wake restarts the
+firmware, including sensor calibration and BLE initialization. The XIAO and
+MPU9250 builds do not use this deep-sleep policy. Change the timeouts in the
+`Energy` section of `src/configuration/config.h` and rebuild the firmware;
+`config.json` is not loaded by the firmware.
+
+The app sends `DISCONNECT` before a deliberate disconnect; a disconnect without
+that command is treated as unexpected. If a disconnect attempt fails while
+still connected, `CANCEL_DISCONNECT` clears the pending intention. Update both
+app and firmware for this distinction. Automatic reconnection requires the
+app to be running and is subject to OS and browser background restrictions.
 
 For a single 72-LED chain, connect GPIO 40 to LED 1 and leave GPIO 39
 unconnected. For two 36-LED strings, connect GPIO 40 to LED 1 and GPIO 39 to
@@ -171,7 +207,7 @@ The app reads the catalog on native BLE and Web Bluetooth, and supports status
 v1 for older devices, but file selection requires this catalog and status v2.
 Update both the app and firmware; the old app cannot decode status v2.
 
-Light enabled is the configured setting; the BLE-disconnect policy can
+Light enabled is the configured setting; a deliberate BLE disconnect can
 temporarily turn the LEDs off. Audio playing is independent of volume, so
 zero volume mutes without pausing playback. Charging is unknown unless bit 3
 is set. Neither BMI270 board currently has a battery meter or charging sensor
@@ -216,14 +252,15 @@ The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
 - `src/motion/`: `Motion` and `Orientation`, using the `IMotionSensor`
   interface and `MotionSample`.
 - `src/motion/spatial/`: `Vector3`, `Quaternion` and `Spatial`.
-- `src/energy/`: `Energy` tracks BLE availability for BMI270-board lighting and
-  can obtain a battery percentage from a `BatteryLevelMeter` implementation.
+- `src/energy/`: `Energy` applies the connection and motion inactivity policy
+  and can obtain a battery percentage from a `BatteryLevelMeter` implementation.
   A meter, if provided, must outlive the `Energy`
   instance; `getBatteryLevel` returns false without changing its output when
   a reading fails or is outside 0-100%.
-  Its inactivity policy is currently not connected to the firmware loop:
-  enabling it and recording activity only determine eligibility for sleep;
-  they do not stop the hardware or change power consumption.
+  `getCachedBatteryLevel` keeps the latest result for ten seconds.
+  On the DevKit v1.1 its inactivity policy enters deep sleep and uses BMI270
+  INT1 as the wake source through `IMotionInterrupt`. The policy is not enabled
+  on the other boards.
 - `src/sensors/`: the `IMotionSensor` adapters `MPU9250Sensor` (MPU9250 DevKit)
   and `Bmi270Sensor` (XIAO and DevKit v1.1).
 - `src/configuration/`, `src/connections/`, `src/debug/`: BLE JSON

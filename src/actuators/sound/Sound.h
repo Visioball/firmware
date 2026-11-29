@@ -62,7 +62,7 @@ public:
 
     void setMasterVolume(float volumePercent);
     float getMasterVolume() const;
-    void updateMotion(float movement, float roll, float pitch, float rollingSpeed);
+    void updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now);
     void resetRollingSpeed();
     void triggerHeartbeat(float intensity = 0.5f);
     bool update() override;
@@ -107,4 +107,6 @@ private:
     portMUX_TYPE statsMux;
     TaskHandle_t audioTaskHandle;
     std::atomic<bool> running;
+    uint32_t lastMotionTime = 0;
+    uint32_t lastHeartbeatCycleTime = 0;
 };

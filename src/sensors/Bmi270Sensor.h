@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 #include <SparkFun_BMI270_Arduino_Library.h>
+#include "interfaces/IMotionInterrupt.h"
 #include "interfaces/IMotionSensor.h"
 
 struct Bmi270AudioSample {
@@ -16,19 +17,20 @@ struct Bmi270AudioSample {
     float accelZ = 0.0f;
 };
 
-class Bmi270Sensor : public IMotionSensor {
+class Bmi270Sensor : public IMotionSensor, public IMotionInterrupt {
 public:
     bool begin() override;
     bool read(MotionSample& sample) override;
     bool connected() const;
     const Bmi270AudioSample& audioSample() const;
     void enableDataReadyInterrupt(bool enable);
+    bool clearMotionInterrupt() override;
 
 private:
     bool update();
     void calibrateGyro();
     void captureReferenceOrientation();
-    void configureMotionInterrupt();
+    bool configureMotionInterrupt();
 
     BMI270 bmi;
     Bmi270AudioSample currentSample;

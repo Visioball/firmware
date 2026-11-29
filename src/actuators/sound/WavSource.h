@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "../../SerialLogging.h"
 #include <esp_heap_caps.h>
 #include <LittleFS.h>
 
@@ -21,7 +22,7 @@ public:
         File f = LittleFS.open(path, "r");
         if (!f) {
             snprintf(loadLog, sizeof(loadLog), "FS open FAILED: %s", path);
-            Serial.printf("[WAV] %s\n", loadLog);
+            LOG_PRINTF("[WAV] %s\n", loadLog);
             return false;
         }
 
@@ -30,7 +31,7 @@ public:
         if (f.read(header, 44) != 44 ||
             memcmp(header, "RIFF", 4) != 0 || memcmp(header + 8, "WAVE", 4) != 0) {
             snprintf(loadLog, sizeof(loadLog), "bad WAV header (size %u)", (unsigned)fileSize);
-            Serial.printf("[WAV] %s\n", loadLog);
+            LOG_PRINTF("[WAV] %s\n", loadLog);
             f.close();
             return false;
         }
@@ -45,7 +46,7 @@ public:
         if (audioFormat != 1 || bitsPerSample != 16 ||
             (channels != 1 && channels != 2) || sampleRate == 0) {
             snprintf(loadLog, sizeof(loadLog), "unsupported fmt=%u bits=%u", audioFormat, bitsPerSample);
-            Serial.printf("[WAV] %s\n", loadLog);
+            LOG_PRINTF("[WAV] %s\n", loadLog);
             f.close();
             return false;
         }
@@ -55,7 +56,7 @@ public:
         size_t totalSamples = dataSize / (sizeof(int16_t) * channels);
         size_t monoBytes = totalSamples * sizeof(int16_t);
         if (monoBytes == 0) {
-            Serial.println("[WAV] Empty WAV source");
+            LOG_PRINTLN("[WAV] Empty WAV source");
             return false;
         }
 
@@ -85,7 +86,7 @@ public:
         }
         if (!ramSamples) {
             snprintf(loadLog, sizeof(loadLog), "malloc FAILED (%u KB)", (unsigned)(monoBytes / 1024));
-            Serial.printf("[WAV] %s\n", loadLog);
+            LOG_PRINTF("[WAV] %s\n", loadLog);
             f.close();
             return false;
         }
@@ -98,7 +99,7 @@ public:
         uint8_t* chunk = (uint8_t*)heap_caps_malloc(CHUNK, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
         if (!chunk) {
             snprintf(loadLog, sizeof(loadLog), "chunk alloc FAILED");
-            Serial.printf("[WAV] %s\n", loadLog);
+            LOG_PRINTF("[WAV] %s\n", loadLog);
             freeBuffer();
             f.close();
             return false;
@@ -132,7 +133,7 @@ public:
         f.close();
         if ((channels == 1 && bytesRead != bufferBytes) ||
             (channels == 2 && sampleCount != totalSamples)) {
-            Serial.println("[WAV] Incomplete WAV read");
+            LOG_PRINTLN("[WAV] Incomplete WAV read");
             freeBuffer();
             return false;
         }
@@ -141,19 +142,19 @@ public:
                  inPsram ? "PSRAM" : "IntRAM", (unsigned)(bufferBytes / 1024), sampleRate,
                  (float)sampleCount / (float)sampleRate,
                  getSample(0), getSample(44100), getSample(sampleCount / 2));
-        Serial.printf("[WAV] Loaded: %s (file %u KB)\n", loadLog, (unsigned)(fileSize / 1024));
+        LOG_PRINTF("[WAV] Loaded: %s (file %u KB)\n", loadLog, (unsigned)(fileSize / 1024));
         return true;
     }
 
     bool loadFromMemory(const uint8_t* wavBytes, size_t totalBytes, bool preferPsram = true) {
         if (!wavBytes || totalBytes < 44) {
-            Serial.println("[WAV] Error: invalid memory pointer or size too small");
+            LOG_PRINTLN("[WAV] Error: invalid memory pointer or size too small");
             return false;
         }
 
         // Validate RIFF header
         if (memcmp(wavBytes, "RIFF", 4) != 0 || memcmp(wavBytes + 8, "WAVE", 4) != 0) {
-            Serial.println("[WAV] Error: Not a valid RIFF/WAVE file");
+            LOG_PRINTLN("[WAV] Error: Not a valid RIFF/WAVE file");
             return false;
         }
 
@@ -188,12 +189,12 @@ public:
         }
 
         if (!foundFmt || !foundData) {
-            Serial.println("[WAV] Error: 'fmt ' or 'data' chunk missing");
+            LOG_PRINTLN("[WAV] Error: 'fmt ' or 'data' chunk missing");
             return false;
         }
 
         if (audioFormat != 1 || bitsPerSample != 16) {
-            Serial.printf("[WAV] Error: Only 16-bit uncompressed PCM supported (fmt=%u, bits=%u)\n",
+            LOG_PRINTF("[WAV] Error: Only 16-bit uncompressed PCM supported (fmt=%u, bits=%u)\n",
                           audioFormat, bitsPerSample);
             return false;
         }
@@ -204,14 +205,14 @@ public:
         size_t monoAllocSize = sampleCount * sizeof(int16_t);
         const int16_t* src = (const int16_t*)(wavBytes + dataOffset);
 
-        Serial.printf("[WAV] Parsed: %u Hz, %u-bit, %u ch, %u samples (%.2f sec, need %u KB)\n",
+        LOG_PRINTF("[WAV] Parsed: %u Hz, %u-bit, %u ch, %u samples (%.2f sec, need %u KB)\n",
                       sampleRate, bitsPerSample, channels, (unsigned)sampleCount,
                       (float)sampleCount / (float)sampleRate, (unsigned)(monoAllocSize / 1024));
 
         if (preferPsram && psramFound()) {
             size_t freeBefore = ESP.getFreePsram();
             size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
-            Serial.printf("[WAV] PSRAM free: %u KB | largest block: %u KB\n",
+            LOG_PRINTF("[WAV] PSRAM free: %u KB | largest block: %u KB\n",
                           (unsigned)(freeBefore / 1024), (unsigned)(largest / 1024));
 
             // Cap the buffer to the largest available PSRAM block (leave 256 KB margin)
@@ -237,19 +238,19 @@ public:
                     // Loop only over the samples that actually fit in PSRAM
                     sampleCount = loadedSamples;
 
-                    Serial.printf("[WAV] PSRAM LOADED %u KB (%u samples, %.2f sec) | Free after: %u KB | First: %d %d %d\n",
+                    LOG_PRINTF("[WAV] PSRAM LOADED %u KB (%u samples, %.2f sec) | Free after: %u KB | First: %d %d %d\n",
                                   (unsigned)(bufferBytes / 1024), (unsigned)loadedSamples,
                                   (float)loadedSamples / (float)sampleRate,
                                   (unsigned)(ESP.getFreePsram() / 1024),
                                   getSample(0), getSample(44100), getSample(loadedSamples / 2));
                     return true;
                 }
-                Serial.printf("[WAV] PSRAM malloc FAILED for %u KB\n", (unsigned)(bufferBytes / 1024));
+                LOG_PRINTF("[WAV] PSRAM malloc FAILED for %u KB\n", (unsigned)(bufferBytes / 1024));
             }
         }
 
         // Last resort: play directly from flash-mapped memory (may glitch/return zeros under load)
-        Serial.println("[WAV] WARNING: Falling back to FLASH-MAPPED playback (no RAM copy)!");
+        LOG_PRINTLN("[WAV] WARNING: Falling back to FLASH-MAPPED playback (no RAM copy)!");
         ramSamples = (int16_t*)src;
         inPsram = false;
         return true;

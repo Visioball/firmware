@@ -15,6 +15,7 @@
 #include "energy/Energy.h"
 #include "connections/CommunicationProtocol.h"
 #include "interfaces/IActuator.h"
+#include "interfaces/IMotionInterrupt.h"
 #include "interfaces/IMotionSensor.h"
 
 class FakeLightOutput : public ILightOutput {
@@ -75,11 +76,23 @@ public:
 class FakeBatteryLevelMeter : public BatteryLevelMeter {
 public:
   bool readLevel(uint8_t &percent) override {
+    ++readCount;
     percent = level;
     return succeeds;
   }
   uint8_t level = 0;
   bool succeeds = true;
+  int readCount = 0;
+};
+
+class FakeMotionInterrupt : public IMotionInterrupt {
+public:
+  bool clearMotionInterrupt() override {
+    ++clearCount;
+    return succeeds;
+  }
+  bool succeeds = true;
+  int clearCount = 0;
 };
 
 void testLEDOutput() {
@@ -175,26 +188,68 @@ int main() {
   Energy withoutBatteryMeter;
   uint8_t unavailableLevel = 42;
   assert(!withoutBatteryMeter.getBatteryLevel(unavailableLevel) && unavailableLevel == 42);
-  assert(!withoutBatteryMeter.lightAllowed());
-  assert(withoutBatteryMeter.updateBleConnection(true));
-  assert(withoutBatteryMeter.lightAllowed());
-  assert(!withoutBatteryMeter.updateBleConnection(true));
-  assert(withoutBatteryMeter.updateBleConnection(false));
-  assert(!withoutBatteryMeter.lightAllowed());
-  assert(!withoutBatteryMeter.shouldSleep(Energy::INACTIVITY_MS));
+  assert(withoutBatteryMeter.updateBleConnection(true, false, 0));
+  assert(!withoutBatteryMeter.updateBleConnection(true, false, 0));
+  assert(withoutBatteryMeter.updateBleConnection(false, false, 0));
+  assert(!withoutBatteryMeter.shouldSleep(Config::Energy::INACTIVITY_MS));
   withoutBatteryMeter.setPowerSavingEnabled(true, 100);
-  assert(!withoutBatteryMeter.shouldSleep(100 + Energy::INACTIVITY_MS - 1));
-  assert(withoutBatteryMeter.shouldSleep(100 + Energy::INACTIVITY_MS));
-  withoutBatteryMeter.recordActivity(100 + Energy::INACTIVITY_MS);
-  assert(!withoutBatteryMeter.shouldSleep(100 + Energy::INACTIVITY_MS));
-  withoutBatteryMeter.updateBleConnection(true);
-  assert(!withoutBatteryMeter.shouldSleep(100 + 2 * Energy::INACTIVITY_MS));
-  withoutBatteryMeter.updateBleConnection(false);
+  assert(!withoutBatteryMeter.shouldSleep(100 + Config::Energy::INACTIVITY_MS - 1));
+  assert(withoutBatteryMeter.shouldSleep(100 + Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.recordActivity(100 + Config::Energy::INACTIVITY_MS);
+  assert(!withoutBatteryMeter.shouldSleep(100 + Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.updateBleConnection(true, false, 100);
+  assert(!withoutBatteryMeter.shouldSleep(100 + 2 * Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.updateBleConnection(false, false, 100);
   withoutBatteryMeter.setPowerSavingEnabled(false, 200);
-  assert(!withoutBatteryMeter.shouldSleep(200 + Energy::INACTIVITY_MS));
+  assert(!withoutBatteryMeter.shouldSleep(200 + Config::Energy::INACTIVITY_MS));
   withoutBatteryMeter.setPowerSavingEnabled(true, UINT32_MAX - 100);
-  assert(!withoutBatteryMeter.shouldSleep(Energy::INACTIVITY_MS - 102));
-  assert(withoutBatteryMeter.shouldSleep(Energy::INACTIVITY_MS - 101));
+  assert(!withoutBatteryMeter.shouldSleep(Config::Energy::INACTIVITY_MS - 102));
+  assert(withoutBatteryMeter.shouldSleep(Config::Energy::INACTIVITY_MS - 101));
+
+  Energy connectionEnergy;
+  connectionEnergy.setPowerSavingEnabled(true, 0);
+  assert(connectionEnergy.updateBleConnection(true, false, 100));
+  assert(connectionEnergy.updateBleConnection(false, true, 200));
+  const uint32_t lostTimeout = Config::Energy::LOST_CONNECTION_INACTIVITY_MS;
+  assert(!connectionEnergy.shouldSleep(200 + lostTimeout - 1));
+  assert(connectionEnergy.shouldSleep(200 + lostTimeout));
+  const uint32_t movedAt = 200 + lostTimeout - 100;
+  connectionEnergy.recordActivity(movedAt);
+  assert(!connectionEnergy.shouldSleep(movedAt + lostTimeout - 1));
+  assert(connectionEnergy.shouldSleep(movedAt + lostTimeout));
+  assert(connectionEnergy.updateBleConnection(true, false, movedAt + lostTimeout));
+  assert(!connectionEnergy.shouldSleep(movedAt + 2 * lostTimeout));
+  assert(connectionEnergy.updateBleConnection(false, false, movedAt + lostTimeout + 100));
+  assert(connectionEnergy.shouldSleep(movedAt + lostTimeout + Config::Energy::INACTIVITY_MS));
+
+  Energy rolloverEnergy;
+  rolloverEnergy.setPowerSavingEnabled(true, UINT32_MAX - 100);
+  rolloverEnergy.updateBleConnection(true, false, UINT32_MAX - 100);
+  rolloverEnergy.updateBleConnection(false, true, UINT32_MAX - 100);
+  assert(!rolloverEnergy.shouldSleep(Config::Energy::LOST_CONNECTION_INACTIVITY_MS - 102));
+  assert(rolloverEnergy.shouldSleep(Config::Energy::LOST_CONNECTION_INACTIVITY_MS - 101));
+
+  FakeMotionInterrupt interrupt;
+  Energy motionEnergy;
+  motionEnergy.beginMotionMonitoring(0, 0);
+  const uint32_t idleTimeout = Config::Energy::INACTIVITY_MS;
+  const uint32_t retryTimeout = Config::Energy::INTERRUPT_RETRY_MS;
+  assert(motionEnergy.shouldSleep(idleTimeout));
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 1, true, idleTimeout) ==
+         MotionInterruptResult::Unchanged);
+  assert(interrupt.clearCount == 1 && !motionEnergy.shouldSleep(2 * idleTimeout - 1));
+  interrupt.succeeds = false;
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 2, true, 2 * idleTimeout) ==
+         MotionInterruptResult::Fault);
+  assert(!motionEnergy.shouldSleep(3 * idleTimeout));
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 2, true, 2 * idleTimeout + retryTimeout - 1) ==
+         MotionInterruptResult::Unchanged);
+  assert(interrupt.clearCount == 2);
+  interrupt.succeeds = true;
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 2, true, 2 * idleTimeout + retryTimeout) ==
+         MotionInterruptResult::Restored);
+  assert(!motionEnergy.shouldSleep(3 * idleTimeout + retryTimeout - 1) &&
+         motionEnergy.shouldSleep(3 * idleTimeout + retryTimeout));
 
   FakeBatteryLevelMeter batteryMeter;
   Energy energy(batteryMeter);
@@ -207,6 +262,21 @@ int main() {
   batteryMeter.succeeds = false;
   batteryMeter.level = 25;
   assert(!energy.getBatteryLevel(batteryLevel) && batteryLevel == 100);
+
+  batteryMeter.succeeds = true;
+  batteryMeter.level = 25;
+  const int initialReads = batteryMeter.readCount;
+  const uint32_t batteryRefresh = Config::Energy::BATTERY_REFRESH_MS;
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100) && batteryLevel == 25);
+  batteryMeter.level = 50;
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100 + batteryRefresh - 1) && batteryLevel == 25);
+  assert(batteryMeter.readCount == initialReads + 1);
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100 + batteryRefresh) && batteryLevel == 50);
+  batteryMeter.succeeds = false;
+  assert(!energy.getCachedBatteryLevel(batteryLevel, 100 + 2 * batteryRefresh) && batteryLevel == 50);
+  batteryMeter.succeeds = true;
+  assert(!energy.getCachedBatteryLevel(batteryLevel, 100 + 3 * batteryRefresh - 1) && batteryLevel == 50);
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100 + 3 * batteryRefresh) && batteryLevel == 50);
 
   FakeMotionSensor sensor;
   Orientation orientationEstimate;

@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <math.h>
 
+#include "SerialLogging.h"
 #include "Ball.h"
 #include "actuators/light/LEDPositions.h"
 #include "actuators/light/LightSettings.h"
@@ -11,6 +12,9 @@
 #include <LittleFS.h>
 #include <esp_system.h>
 #include <esp_timer.h>
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include <driver/rtc_io.h>
+#endif
 #include "actuators/sound/I2sOutput.h"
 #include "actuators/sound/Sound.h"
 #include "configuration/config.h"
@@ -67,13 +71,10 @@ Orientation orientationEstimate;
 Spatial spatial(orientationEstimate);
 Motion motion(sensor, orientationEstimate);
 Light light(lightOutput, spatial, ACTIVE_LED_COUNT);
-LightSettings lightSettings;
 
 #ifdef VISIOBALL_BMI270
 I2sOutput audioOutput;
 Sound sound(audioOutput);
-uint32_t lastMotionTime = 0;
-uint32_t lastHeartbeatCycleTime = 0;
 volatile uint32_t hardwareIsrCounter = 0;
 DebugLogger debug(sound, sensor, hardwareIsrCounter);
 Energy energy;
@@ -90,9 +91,11 @@ uint32_t lastPrintTime = 0;
 Ball ball(motion, light, sound);
 HorizontalSplit horizontalSplit({255, 0, 0, 0}, {});
 
+LightSettings lightSettings;
+
 void applyLightSettings() {
 #ifdef VISIOBALL_BMI270
-  light.setEnabled(lightSettings.enabled && energy.lightAllowed());
+  light.setEnabled(lightSettings.enabled && bleLinkState() != BleLinkState::Disconnected);
 #else
   light.setEnabled(lightSettings.enabled);
 #endif
@@ -103,7 +106,7 @@ void applyLightSettings() {
 
 bool updateBall() {
   if (ball.update()) return true;
-  Serial.println("Ball update failed; clearing LEDs.");
+  LOG_PRINTLN("Ball update failed; clearing LEDs.");
   lightOutput.clear();
   lightOutput.show();
   return false;
@@ -115,26 +118,20 @@ void updateAudioMotion(const Bmi270AudioSample& sample, uint32_t now) {
   static bool rollingSpeedUnavailable = false;
   if (!motion.getRollingSpeed(rollingSpeed)) {
     if (!rollingSpeedUnavailable) {
-      Serial.println("[MOTION] Rolling speed unavailable; WAV playback at normal speed.");
+      LOG_PRINTLN("[MOTION] Rolling speed unavailable; WAV playback at normal speed.");
       rollingSpeedUnavailable = true;
     }
   } else {
     rollingSpeedUnavailable = false;
   }
-  sound.updateMotion(sample.angularSpeed, sample.roll, sample.pitch, rollingSpeed);
-  if (sample.angularSpeed > Config::Motion::STATIONARY_THRESHOLD) {
-    lastMotionTime = now;
-  } else if (now - lastMotionTime >= 300 && now - lastHeartbeatCycleTime >= 1000) {
-    lastHeartbeatCycleTime = now;
-    sound.triggerHeartbeat(0.5f);
-  }
+  sound.updateMotion(sample.angularSpeed, sample.roll, sample.pitch, rollingSpeed, now);
 }
 
 void applyReceivedConfiguration() {
   ConfigurationUpdate update;
   while (receiveConfiguration(update)) {
     if (update.hasAudioMode && !sound.selectEffectIndex(update.audioModeIndex)) {
-      Serial.printf("[BLE] Audio mode index %d is unavailable\n", update.audioModeIndex);
+      LOG_PRINTF("[BLE] Audio mode index %d is unavailable\n", update.audioModeIndex);
     }
     if (update.hasVolume) sound.setMasterVolume(update.volume);
     if (update.hasLightStatus) lightSettings.enabled = update.light.enabled;
@@ -151,23 +148,12 @@ void applyReceivedConfiguration() {
 }
 
 CommunicationProtocol::DeviceStatus deviceStatus() {
-  static uint32_t lastBatteryRead = 0;
-  static bool batteryRead = false;
-  static bool batteryAvailable = false;
-  static uint8_t batteryLevel = 0;
-  const uint32_t now = millis();
-  if (!batteryRead || static_cast<uint32_t>(now - lastBatteryRead) >= 10000) {
-    batteryAvailable = energy.getBatteryLevel(batteryLevel);
-    lastBatteryRead = now;
-    batteryRead = true;
-  }
   CommunicationProtocol::DeviceStatus status;
   status.lightEnabled = lightSettings.enabled;
   status.lightIntensity = lightSettings.intensity;
   status.audioPlaying = IsPlayingBLE();
   status.audioVolume = static_cast<uint8_t>(roundf(sound.getMasterVolume()));
-  status.batteryAvailable = batteryAvailable;
-  status.batteryLevel = batteryLevel;
+  status.batteryAvailable = energy.getCachedBatteryLevel(status.batteryLevel, millis());
   const int selectedMode = sound.getEffectIndex();
   status.audioModeIndex = selectedMode >= 0 ? static_cast<uint8_t>(selectedMode)
                                           : CommunicationProtocol::NO_AUDIO_MODE;
@@ -194,12 +180,12 @@ bool initializeAudio() {
   return true;
 }
 
-#ifndef VISIOBALL_ESP32_S3_DEVKITC1_V11
 void IRAM_ATTR onMotionInterrupt() {
   hardwareIsrCounter = hardwareIsrCounter + 1;
+#ifndef VISIOBALL_ESP32_S3_DEVKITC1_V11
   sound.triggerMotionInterrupt(esp_timer_get_time());
-}
 #endif
+}
 
 void runSoundTask(void*) {
   debug.printTaskStarted("Sound DSP", xPortGetCoreID(), uxTaskPriorityGet(nullptr));
@@ -209,6 +195,9 @@ void runSoundTask(void*) {
 
 void runSystemTask(void*) {
   debug.printTaskStarted("System", xPortGetCoreID(), uxTaskPriorityGet(nullptr));
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  energy.beginMotionMonitoring(millis(), hardwareIsrCounter);
+#endif
   while (true) {
     applyReceivedConfiguration();
     const bool audioEnabled = IsPlayingBLE();
@@ -216,7 +205,9 @@ void runSystemTask(void*) {
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
     digitalWrite(Config::Pins::MAX98357_SD, audioEnabled ? HIGH : LOW);
 #endif
-    if (energy.updateBleConnection(bleClientConnected())) {
+    const BleLinkState link = bleLinkState();
+    if (energy.updateBleConnection(link == BleLinkState::Connected,
+                                   link == BleLinkState::Lost, millis())) {
       applyLightSettings();
     }
     publishDeviceStatus(deviceStatus());
@@ -225,8 +216,28 @@ void runSystemTask(void*) {
       updateAudioMotion(sensor.audioSample(), now);
     } else {
       sound.resetRollingSpeed();
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+      energy.recordActivity(millis());
+#endif
     }
     debug.update();
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    const MotionInterruptResult interruptResult = energy.updateMotionInterrupt(
+        sensor, hardwareIsrCounter, digitalRead(PIN_BMI270_INT1) == HIGH, millis());
+    if (interruptResult == MotionInterruptResult::Fault) {
+      LOG_PRINTLN("[ENERGY] Motion interrupt unavailable; deep sleep disabled.");
+    } else if (interruptResult == MotionInterruptResult::Restored) {
+      LOG_PRINTLN("[ENERGY] Motion interrupt restored.");
+    }
+    if (energy.shouldSleep(millis()) && !bleClientConnected()) {
+      digitalWrite(Config::Pins::MAX98357_SD, LOW);
+      lightOutput.clear();
+      lightOutput.show();
+      if (!energy.enterDeepSleep(PIN_BMI270_INT1)) {
+        energy.recordActivity(millis());
+      }
+    }
+#endif
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
@@ -239,6 +250,11 @@ void setup() {
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   pinMode(Config::Pins::MAX98357_SD, OUTPUT);
   digitalWrite(Config::Pins::MAX98357_SD, LOW);
+  const esp_err_t rtcResult = rtc_gpio_deinit(static_cast<gpio_num_t>(PIN_BMI270_INT1));
+  if (rtcResult != ESP_OK) {
+    LOG_PRINTF("[SYSTEM] Cannot release INT1 RTC pin: %s\n", esp_err_to_name(rtcResult));
+    while (true) delay(1000);
+  }
 #endif
   debug.printStartupBanner(static_cast<int>(esp_reset_reason()));
 #else
@@ -263,30 +279,30 @@ void setup() {
   strip.show();
 #endif
   if (!ball.begin()) {
-    Serial.println("Motion sensor initialization failed.");
+    LOG_PRINTLN("Motion sensor initialization failed.");
     while (true) delay(1000);
   }
   for (size_t i = 0; i < ACTIVE_LED_COUNT; ++i) {
     if (!light.setPosition(i, ACTIVE_LED_POSITIONS[i])) {
-      Serial.println("LED position configuration failed.");
+      LOG_PRINTLN("LED position configuration failed.");
       while (true) delay(1000);
     }
   }
   light.setEffect(horizontalSplit);
   applyLightSettings();
-  Serial.println("Light effect: HorizontalSplit.");
+  LOG_PRINTLN("Light effect: HorizontalSplit.");
 
 #ifdef VISIOBALL_BMI270
   sound.setEnabled(false);
   if (!initializeAudio()) {
-    Serial.println("[SYSTEM] Fatal startup error; tasks were not started");
+    LOG_PRINTLN("[SYSTEM] Fatal startup error; tasks were not started");
     while (true) delay(1000);
   }
   bleInit("Visioball", deviceStatus());
   CommunicationProtocol::AudioMode modes[CommunicationProtocol::MAX_AUDIO_MODES];
   const int modeCount = sound.getEffectCount();
   if (modeCount > static_cast<int>(CommunicationProtocol::MAX_AUDIO_MODES)) {
-    Serial.println("[SYSTEM] Too many audio modes for BLE catalog");
+    LOG_PRINTLN("[SYSTEM] Too many audio modes for BLE catalog");
     while (true) delay(1000);
   }
   for (int i = 0; i < modeCount; ++i) {
@@ -296,23 +312,25 @@ void setup() {
                 type == SoundEffectType::WavDSP ? "wav" : "synth"};
   }
   if (!publishAudioCatalog(modes, modeCount)) {
-    Serial.println("[SYSTEM] Cannot publish audio catalog; tasks were not started");
+    LOG_PRINTLN("[SYSTEM] Cannot publish audio catalog; tasks were not started");
     while (true) delay(1000);
   }
+  pinMode(PIN_BMI270_INT1, INPUT_PULLDOWN);
+  attachInterrupt(digitalPinToInterrupt(PIN_BMI270_INT1), onMotionInterrupt, RISING);
+  SerialLogging::finishStartup();
   const BaseType_t soundStarted = xTaskCreatePinnedToCore(
       runSoundTask, "SoundDspTask", 16384, nullptr, configMAX_PRIORITIES - 1, nullptr, 1);
   const BaseType_t systemStarted = xTaskCreatePinnedToCore(
       runSystemTask, "SystemCoreTask", 8192, nullptr, 2, nullptr, 0);
   if (soundStarted != pdPASS || systemStarted != pdPASS) {
-    Serial.println("[SYSTEM] Fatal: cannot create firmware tasks");
+    SerialLogging::setEnabled(true);
+    LOG_PRINTLN("[SYSTEM] Fatal: cannot create firmware tasks");
+    LOG_FLUSH();
     esp_restart();
   }
-#ifndef VISIOBALL_ESP32_S3_DEVKITC1_V11
-  pinMode(PIN_BMI270_INT1, INPUT_PULLDOWN);
-  attachInterrupt(digitalPinToInterrupt(PIN_BMI270_INT1), onMotionInterrupt, RISING);
-#endif
 #else
-  Serial.println("MPU9250 ready.");
+  LOG_PRINTLN("MPU9250 ready.");
+  SerialLogging::finishStartup();
   lastSampleTime = millis();
   lastPrintTime = lastSampleTime;
 #endif
@@ -322,6 +340,7 @@ void loop() {
 #ifdef VISIOBALL_BMI270
   vTaskDelay(pdMS_TO_TICKS(1000));
 #else
+  if (Serial.available()) SerialLogging::handleCommand(static_cast<char>(Serial.read()));
   const uint32_t now = millis();
   if (static_cast<uint32_t>(now - lastSampleTime) < SAMPLE_INTERVAL_MS) {
     delay(1);
@@ -332,6 +351,7 @@ void loop() {
     delay(PRINT_INTERVAL_MS);
     return;
   }
+  if (!SerialLogging::enabled()) return;
   if (static_cast<uint32_t>(now - lastPrintTime) < PRINT_INTERVAL_MS) return;
   lastPrintTime = now;
   const Vector3 &acceleration = motion.getAccelerationValue();
@@ -339,24 +359,24 @@ void loop() {
   const float magnitude = sqrtf(acceleration.x * acceleration.x +
                                 acceleration.y * acceleration.y +
                                 acceleration.z * acceleration.z);
-  Serial.printf("Accel (g): X % .3f Y % .3f Z % .3f | "
+  LOG_PRINTF("Accel (g): X % .3f Y % .3f Z % .3f | "
                 "Gyro (deg/s): X % .2f Y % .2f Z % .2f",
                 acceleration.x, acceleration.y, acceleration.z,
                 gyroscope.x, gyroscope.y, gyroscope.z);
   if (magnitude > 0.0f) {
-    Serial.printf(" | Accel direction: X % .3f Y % .3f Z % .3f",
+    LOG_PRINTF(" | Accel direction: X % .3f Y % .3f Z % .3f",
                   acceleration.x / magnitude, acceleration.y / magnitude,
                   acceleration.z / magnitude);
   } else {
-    Serial.print(" | Accel direction unavailable");
+    LOG_PRINT(" | Accel direction unavailable");
   }
   Quaternion orientation;
   if (orientationEstimate.getOrientation(orientation)) {
-    Serial.printf(" | Orientation (w,x,y,z): %.3f %.3f %.3f %.3f",
+    LOG_PRINTF(" | Orientation (w,x,y,z): %.3f %.3f %.3f %.3f",
                   orientation.w, orientation.x, orientation.y, orientation.z);
   } else {
-    Serial.print(" | Orientation unavailable");
+    LOG_PRINT(" | Orientation unavailable");
   }
-  Serial.println();
+  LOG_PRINTLN();
 #endif
 }

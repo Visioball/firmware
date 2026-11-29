@@ -1,4 +1,5 @@
 #include "WavDSP.h"
+#include "../../SerialLogging.h"
 #include <Arduino.h>
 #include "../../configuration/config.h"
 
@@ -6,7 +7,7 @@ int WavDSP::scanFiles() {
     trackCount = 0;
     File root = LittleFS.open("/");
     if (!root || !root.isDirectory()) {
-        Serial.println("[WAV] Cannot scan LittleFS root");
+        LOG_PRINTLN("[WAV] Cannot scan LittleFS root");
         return 0;
     }
     File file = root.openNextFile();
@@ -17,7 +18,7 @@ int WavDSP::scanFiles() {
             String title = filename.startsWith("/") ? filename.substring(1) : filename;
             title.remove(title.length() - 4);
             if (fullPath.length() >= sizeof(trackPaths[0])) {
-                Serial.printf("[WAV] Filename too long: %s\n", filename.c_str());
+                LOG_PRINTF("[WAV] Filename too long: %s\n", filename.c_str());
             } else {
                 strcpy(trackPaths[trackCount], fullPath.c_str());
                 strcpy(trackNames[trackCount], title.c_str());

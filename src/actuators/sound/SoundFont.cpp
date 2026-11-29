@@ -1,4 +1,5 @@
 #include "SoundFont.h"
+#include "../../SerialLogging.h"
 #include <math.h>
 #include <string.h>
 
@@ -6,7 +7,7 @@ int SoundFont::scanFiles() {
     soundFontCount = 0;
     File root = LittleFS.open("/");
     if (!root || !root.isDirectory()) {
-        Serial.println("[SOUNDFONT SCAN] LittleFS root open failed");
+        LOG_PRINTLN("[SOUNDFONT SCAN] LittleFS root open failed");
         return 0;
     }
 
@@ -40,9 +41,9 @@ int SoundFont::scanFiles() {
         }
     }
 
-    Serial.printf("[SOUNDFONT SCAN] Found %d SoundFont files\n", soundFontCount);
+    LOG_PRINTF("[SOUNDFONT SCAN] Found %d SoundFont files\n", soundFontCount);
     for (int index = 0; index < soundFontCount; index++) {
-        Serial.printf("  [%d] %s\n", index + 1, soundFontNames[index]);
+        LOG_PRINTF("  [%d] %s\n", index + 1, soundFontNames[index]);
     }
     return soundFontCount;
 }

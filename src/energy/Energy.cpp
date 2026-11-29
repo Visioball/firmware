@@ -1,4 +1,11 @@
 #include "Energy.h"
+#include "../interfaces/IMotionInterrupt.h"
+
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include <Arduino.h>
+#include <esp_sleep.h>
+#include "../SerialLogging.h"
+#endif
 
 Energy::Energy(BatteryLevelMeter &batteryLevelMeter)
     : batteryLevelMeter_(&batteryLevelMeter) {}
@@ -13,14 +20,24 @@ bool Energy::getBatteryLevel(uint8_t &percent) {
   return true;
 }
 
-bool Energy::updateBleConnection(bool connected) {
-  if (bleConnected_ == connected) return false;
-  bleConnected_ = connected;
+bool Energy::getCachedBatteryLevel(uint8_t &percent, uint32_t now) {
+  if (!batteryRead_ || static_cast<uint32_t>(now - lastBatteryReadMs_) >= Config::Energy::BATTERY_REFRESH_MS) {
+    batteryAvailable_ = getBatteryLevel(cachedBatteryLevel_);
+    lastBatteryReadMs_ = now;
+    batteryRead_ = true;
+  }
+  if (!batteryAvailable_) return false;
+  percent = cachedBatteryLevel_;
   return true;
 }
 
-bool Energy::lightAllowed() const {
-  return bleConnected_;
+bool Energy::updateBleConnection(bool connected, bool unexpectedlyLost, uint32_t now) {
+  unexpectedlyLost = !connected && unexpectedlyLost;
+  if (bleConnected_ == connected && bleUnexpectedlyLost_ == unexpectedlyLost) return false;
+  if (unexpectedlyLost && !bleUnexpectedlyLost_) recordActivity(now);
+  bleConnected_ = connected;
+  bleUnexpectedlyLost_ = unexpectedlyLost;
+  return true;
 }
 
 void Energy::setPowerSavingEnabled(bool enabled, uint32_t now) {
@@ -33,7 +50,51 @@ void Energy::recordActivity(uint32_t now) {
 }
 
 bool Energy::shouldSleep(uint32_t now) const {
-  return powerSavingEnabled_ && !bleConnected_ &&
-         static_cast<uint32_t>(now - lastActivityMs_) >= INACTIVITY_MS;
+  const uint32_t timeout = bleUnexpectedlyLost_ ? Config::Energy::LOST_CONNECTION_INACTIVITY_MS
+                                                : Config::Energy::INACTIVITY_MS;
+  return powerSavingEnabled_ && !bleConnected_ && motionInterruptHealthy_ &&
+         static_cast<uint32_t>(now - lastActivityMs_) >= timeout;
 }
 
+void Energy::beginMotionMonitoring(uint32_t now, uint32_t interruptCount) {
+  observedInterrupts_ = interruptCount;
+  motionInterruptHealthy_ = true;
+  lastInterruptRetry_ = now;
+  setPowerSavingEnabled(true, now);
+}
+
+MotionInterruptResult Energy::updateMotionInterrupt(IMotionInterrupt &source, uint32_t interruptCount,
+                                                    bool pinHigh, uint32_t now) {
+  if (interruptCount != observedInterrupts_ || pinHigh) {
+    observedInterrupts_ = interruptCount;
+    recordActivity(now);
+  }
+  if (motionInterruptHealthy_ && pinHigh && !source.clearMotionInterrupt()) {
+    motionInterruptHealthy_ = false;
+    lastInterruptRetry_ = now;
+    return MotionInterruptResult::Fault;
+  } else if (!motionInterruptHealthy_ &&
+             static_cast<uint32_t>(now - lastInterruptRetry_) >= Config::Energy::INTERRUPT_RETRY_MS) {
+    lastInterruptRetry_ = now;
+    if (source.clearMotionInterrupt()) {
+      motionInterruptHealthy_ = true;
+      recordActivity(now);
+      return MotionInterruptResult::Restored;
+    }
+  }
+  return MotionInterruptResult::Unchanged;
+}
+
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+bool Energy::enterDeepSleep(uint8_t wakePin) {
+  const esp_err_t result = esp_sleep_enable_ext1_wakeup_io(
+      UINT64_C(1) << wakePin, ESP_EXT1_WAKEUP_ANY_HIGH);
+  if (result != ESP_OK) {
+    LOG_PRINTF("[ENERGY] Cannot configure deep-sleep wake: %s\n", esp_err_to_name(result));
+    return false;
+  }
+  LOG_PRINTF("[ENERGY] Entering deep sleep; motion wake on GPIO %u\n", wakePin);
+  LOG_FLUSH();
+  esp_deep_sleep_start();
+}
+#endif

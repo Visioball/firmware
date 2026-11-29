@@ -1,11 +1,15 @@
 #pragma once
+#include <stdint.h>
+#ifdef ARDUINO
 #include <Arduino.h>
+#endif
 
 // =============================================================================
 // Compile-time configuration. config.json is not loaded by the firmware.
 // =============================================================================
 
 namespace Config {
+#if defined(ARDUINO) && defined(VISIOBALL_BMI270)
     // Board-specific pin definitions
     namespace Pins {
 #if defined(VISIOBALL_ESP32_S3_DEVKITC1_V11)
@@ -23,6 +27,7 @@ namespace Config {
         constexpr uint8_t SPI_MOSI     = 11;
         constexpr uint8_t SPI_SCK      = 12;
         constexpr uint8_t SPI_MISO     = 13;
+        constexpr uint8_t BMI270_INT1  = 14;
 #else
         // Seeed XIAO ESP32S3
         constexpr uint8_t LED_DATA      = D5;
@@ -45,12 +50,14 @@ namespace Config {
         constexpr uint8_t MPU9250_SDA   = 16;
         constexpr uint8_t MPU9250_SCL   = 17;
     }
+#endif
 
     // Audio Engine & DSP Configuration
     namespace Sound {
         constexpr float MIN_VOLUME      = 1.0f;     // 1% minimum volume
         constexpr float DEFAULT_VOLUME  = 1.0f;     // 1% startup volume
         constexpr float MAX_VOLUME      = 100.0f;
+        constexpr float OUTPUT_GAIN     = 1.9952623f; // +6 dB; 1.0 disables extra gain
         constexpr int   DEFAULT_BLOCK_SIZE = 128;   // 128 or 256 samples
         constexpr int   SAMPLE_RATE     = 44100;
         constexpr int   NUM_VOICES      = 8;
@@ -66,8 +73,16 @@ namespace Config {
         constexpr float MOTION_GAIN          = 180.0f;
         constexpr float STATIONARY_THRESHOLD = 0.4f;
     }
+
+    namespace Energy {
+        constexpr uint32_t INACTIVITY_MS = 60 * 1000;                  // 1 minute
+        constexpr uint32_t LOST_CONNECTION_INACTIVITY_MS = 10 * 60 * 1000; // 10 minutes
+        constexpr uint32_t BATTERY_REFRESH_MS = 10 * 1000;           // 10 seconds
+        constexpr uint32_t INTERRUPT_RETRY_MS = 1000;                 // 1 second
+    }
 }
 
+#if defined(ARDUINO) && defined(VISIOBALL_BMI270)
 // Backward-compatible macro defines
 #define PIN_I2S_BCK          Config::Pins::I2S_BCK
 #define PIN_I2S_WS           Config::Pins::I2S_WS
@@ -76,7 +91,8 @@ namespace Config {
 #define PIN_SPI_SCK          Config::Pins::SPI_SCK
 #define PIN_SPI_MOSI         Config::Pins::SPI_MOSI
 #define PIN_SPI_MISO         Config::Pins::SPI_MISO
-#if !defined(VISIOBALL_ESP32_S3_DEVKITC1_V11)
 #define PIN_BMI270_INT1      Config::Pins::BMI270_INT1
+#if !defined(VISIOBALL_ESP32_S3_DEVKITC1_V11)
 #define PIN_BMI270_INT2      Config::Pins::BMI270_INT2
+#endif
 #endif

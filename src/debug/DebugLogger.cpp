@@ -1,4 +1,5 @@
 #include "DebugLogger.h"
+#include "../SerialLogging.h"
 #include "../actuators/sound/Sound.h"
 #include "../sensors/Bmi270Sensor.h"
 #include <esp_heap_caps.h>
@@ -18,56 +19,56 @@ void DebugLogger::printStartupBanner(int resetReason) {
     case ESP_RST_BROWNOUT: reasonName = "brownout"; break;
     case ESP_RST_SDIO: reasonName = "SDIO reset"; break;
     }
-    Serial.printf("[SYSTEM] Reset reason: %d (%s)\n", resetReason, reasonName);
-    Serial.println("\n\n##################################################################");
-    Serial.println("           VISIOBALL ESP32-S3 SOUND & DSP BENCHMARK               ");
-    Serial.println("##################################################################");
+    LOG_PRINTF("[SYSTEM] Reset reason: %d (%s)\n", resetReason, reasonName);
+    LOG_PRINTLN("\n\n##################################################################");
+    LOG_PRINTLN("           VISIOBALL ESP32-S3 SOUND & DSP BENCHMARK               ");
+    LOG_PRINTLN("##################################################################");
 }
 
 void DebugLogger::printTaskStarted(const char* taskName, int core, int priority) {
-    Serial.printf("[%s] running on Core %d (Priority %d)\n", taskName, core, priority);
+    LOG_PRINTF("[%s] running on Core %d (Priority %d)\n", taskName, core, priority);
 }
 
 void DebugLogger::printFileSystemMountFailed() {
-    Serial.println("[SYSTEM] LittleFS mount failed, formatting...");
+    LOG_PRINTLN("[SYSTEM] LittleFS mount failed, formatting...");
 }
 
 void DebugLogger::printFileSystemFailure() {
-    Serial.println("[SYSTEM] FATAL: LittleFS unavailable!");
+    LOG_PRINTLN("[SYSTEM] FATAL: LittleFS unavailable!");
 }
 
 void DebugLogger::printFileSystemReady(size_t usedBytes, size_t totalBytes) {
-    Serial.printf("[SYSTEM] LittleFS mounted: %u KB used / %u KB total\n",
+    LOG_PRINTF("[SYSTEM] LittleFS mounted: %u KB used / %u KB total\n",
                   (unsigned)(usedBytes / 1024), (unsigned)(totalBytes / 1024));
 }
 
 void DebugLogger::printMissingAudioTrack(const char* path) {
-    Serial.printf("[SYSTEM] WARNING: %s not found! Run 'pio run -t uploadfs'\n", path);
+    LOG_PRINTF("[SYSTEM] WARNING: %s not found! Run 'pio run -t uploadfs'\n", path);
 }
 
 void DebugLogger::printAudioInitializationFailed() {
-    Serial.println("[SYSTEM] FATAL: Audio Engine initialization failed!");
+    LOG_PRINTLN("[SYSTEM] FATAL: Audio Engine initialization failed!");
 }
 
 void DebugLogger::printSoundFontStatus(int count) {
     if (count > 0) {
-        Serial.println("[SYSTEM] SoundFonts ready; select via BLE or serial keys 1..9.");
+        LOG_PRINTLN("[SYSTEM] SoundFonts ready; select via BLE or serial keys 1..9.");
     } else {
-        Serial.println("[SYSTEM] WARNING: No SoundFont (.sf2) files found on LittleFS!");
+        LOG_PRINTLN("[SYSTEM] WARNING: No SoundFont (.sf2) files found on LittleFS!");
     }
 }
 
 void DebugLogger::printVolumeChanged(float volumePercent) {
-    Serial.printf("\n[AUDIO] Volume changed -> %.0f%%\n", volumePercent);
+    LOG_PRINTF("\n[AUDIO] Volume changed -> %.0f%%\n", volumePercent);
 }
 
 void DebugLogger::printModeChanged(const char* modeName) {
-    Serial.printf("\n[AUDIO] Mode changed -> %s\n", modeName);
+    LOG_PRINTF("\n[AUDIO] Mode changed -> %s\n", modeName);
 }
 
 void DebugLogger::togglePrint() {
     printEnabled = !printEnabled;
-    Serial.printf("[CMD] Benchmark printing: %s\n", printEnabled ? "ON" : "OFF");
+    LOG_PRINTF("[CMD] Benchmark printing: %s\n", printEnabled ? "ON" : "OFF");
 }
 
 void DebugLogger::setPrintEnabled(bool enabled) {
@@ -76,13 +77,14 @@ void DebugLogger::setPrintEnabled(bool enabled) {
 
 void DebugLogger::toggleAutoBlockSize() {
     autoToggleBlockSize = !autoToggleBlockSize;
-    Serial.printf("[CMD] Auto toggle block size: %s\n", autoToggleBlockSize ? "ON" : "OFF");
+    LOG_PRINTF("[CMD] Auto toggle block size: %s\n", autoToggleBlockSize ? "ON" : "OFF");
 }
 
 void DebugLogger::handleSerialCommands() {
     if (!Serial.available()) return;
 
     char cmd = (char)Serial.read();
+    if (SerialLogging::handleCommand(cmd)) return;
 
     // 1..9: Select SoundFont by index
     if (cmd >= '1' && cmd <= '9') {
@@ -91,10 +93,10 @@ void DebugLogger::handleSerialCommands() {
             if (sound.selectSoundFontIndex(sfIndex)) {
                 sound.setEffectType(SoundEffectType::SoundFont);
             } else {
-                Serial.printf("[CMD] Unable to load SoundFont at index %d\n", sfIndex + 1);
+                LOG_PRINTF("[CMD] Unable to load SoundFont at index %d\n", sfIndex + 1);
             }
         } else {
-            Serial.printf("[CMD] No SoundFont at index %d (available: 1..%d)\n",
+            LOG_PRINTF("[CMD] No SoundFont at index %d (available: 1..%d)\n",
                           sfIndex + 1, sound.getSoundFontCount());
         }
     } else if (cmd == 's' || cmd == 'S') {
@@ -104,13 +106,17 @@ void DebugLogger::handleSerialCommands() {
     } else if (cmd == 'm' || cmd == 'M') {
         sound.setEffectType(SoundEffectType::Synth);
     } else if (cmd == 'i' || cmd == 'I') {
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+        LOG_PRINTLN("[CMD] INT1 is reserved for motion and deep-sleep wake.");
+#else
         dataReadyIntActive = !dataReadyIntActive;
         sensor.enableDataReadyInterrupt(dataReadyIntActive);
+#endif
     } else if (cmd == 'r' || cmd == 'R') {
         sound.resetLatencyMax();
         hardwareIsrCounter = 0;
         prevReportedIsrCount = 0;
-        Serial.println("[CMD] Latency Max and ISR Counter reset!");
+        LOG_PRINTLN("[CMD] Latency Max and ISR Counter reset!");
     } else if (cmd == '+') {
         float currentVol = sound.getMasterVolume();
         sound.setMasterVolume(currentVol + 10.0f);
@@ -129,7 +135,7 @@ void DebugLogger::update() {
     if (autoToggleBlockSize && (now - lastBlockSizeSwitchTime >= 10000)) {
         int nextBlockSize = (sound.getBlockSize() == 128) ? 256 : 128;
         sound.setBlockSize(nextBlockSize);
-        Serial.printf("\n>>> [BENCHMARK] Switched Buffer Block Size to %d samples <<<\n\n", nextBlockSize);
+        LOG_PRINTF("\n>>> [BENCHMARK] Switched Buffer Block Size to %d samples <<<\n\n", nextBlockSize);
         lastBlockSizeSwitchTime = now;
     }
 
@@ -137,7 +143,7 @@ void DebugLogger::update() {
     handleSerialCommands();
 
     // Periodic 1-second benchmark logging
-    if (printEnabled && now - lastLogTime >= 1000) {
+    if (SerialLogging::enabled() && printEnabled && now - lastLogTime >= 1000) {
         BenchmarkStats stats = sound.getStats();
 
         uint32_t currentIsrTotal = hardwareIsrCounter;
@@ -153,52 +159,52 @@ void DebugLogger::update() {
                       sound.getEffectType() == SoundEffectType::Silent ? "SILENT MODE TRANSITION" :
                       sound.getEffectType() == SoundEffectType::Beep ? "BEEP" : "SYNTH";
 
-        Serial.println("==================================================================");
-        Serial.printf(" [VISIOBAL AUDIO BENCHMARK]  Mode: %s\n", modeStr);
-        Serial.printf(" Buffer: %d samples (Ideal: %lld us) | Vol: %.0f%%\n",
+        LOG_PRINTLN("==================================================================");
+        LOG_PRINTF(" [VISIOBAL AUDIO BENCHMARK]  Mode: %s\n", modeStr);
+        LOG_PRINTF(" Buffer: %d samples (Ideal: %lld us) | Vol: %.0f%%\n",
                       stats.blockSize, stats.idealBlockTimeUs, sound.getMasterVolume());
-        Serial.printf(" Sample Rate: %.0f Hz | Peak PCM: %d | Avg PCM: %.1f | Stream: %u KB\n",
+        LOG_PRINTF(" Sample Rate: %.0f Hz | Peak PCM: %d | Avg PCM: %.1f | Stream: %u KB\n",
                       stats.sampleRate, stats.peakPcm, stats.avgPcm, (unsigned)(stats.totalBytesWritten / 1024));
         if (stats.streamElapsedUs > 0) {
             const float framesPerSecond =
                 (static_cast<float>(stats.totalBytesWritten) / 4.0f) *
                 1000000.0f / static_cast<float>(stats.streamElapsedUs);
-            Serial.printf(" I2S write rate: %.0f frames/s over %.2f s (approximate)\n",
+            LOG_PRINTF(" I2S write rate: %.0f frames/s over %.2f s (approximate)\n",
                           framesPerSecond, static_cast<double>(stats.streamElapsedUs) / 1000000.0);
         }
-        Serial.printf(" Gyro: %.2f rad/s | Synth tone: %.0f Hz | BMI270: %s\n",
+        LOG_PRINTF(" Gyro: %.2f rad/s | Synth tone: %.0f Hz | BMI270: %s\n",
                   sensor.audioSample().angularSpeed, sound.getSynthFrequency(),
                   sensor.connected() ? "connected" : "disconnected");
-        Serial.printf(" WAV Storage: %-12s\n", sound.getWavStorage());
-        Serial.printf(" WAV Load: %s\n", sound.getWavLoadLog());
-        Serial.printf(" Hardware INT1 Pulses: Total: %u | Last Second: %u (%s)\n",
+        LOG_PRINTF(" WAV Storage: %-12s\n", sound.getWavStorage());
+        LOG_PRINTF(" WAV Load: %s\n", sound.getWavLoadLog());
+        LOG_PRINTF(" Hardware INT1 Pulses: Total: %u | Last Second: %u (%s)\n",
                       currentIsrTotal, isrInLastSec, dataReadyIntActive ? "Continuous Data-Ready" : "Motion-Triggered");
-        Serial.println("------------------------------------------------------------------");
+        LOG_PRINTLN("------------------------------------------------------------------");
 
         // Latency Metrics
-        Serial.printf(" Latency Avg:         %-6lld us  |  Latency Max:         %-6lld us\n",
+        LOG_PRINTF(" Latency Avg:         %-6lld us  |  Latency Max:         %-6lld us\n",
                       stats.latencyAvgUs, stats.latencyMaxUs);
-        Serial.printf("   -> Interrupt -> AudioStart:   %-6lld us\n", stats.lastIsrToStartUs);
-        Serial.printf("   -> AudioStart -> FirstBuffer: %-6lld us\n", stats.lastStartToBufUs);
-        Serial.printf("   -> Interrupt -> FirstBuffer:  %-6lld us\n", stats.lastTotalLatencyUs);
-        Serial.println("------------------------------------------------------------------");
+        LOG_PRINTF("   -> Interrupt -> AudioStart:   %-6lld us\n", stats.lastIsrToStartUs);
+        LOG_PRINTF("   -> AudioStart -> FirstBuffer: %-6lld us\n", stats.lastStartToBufUs);
+        LOG_PRINTF("   -> Interrupt -> FirstBuffer:  %-6lld us\n", stats.lastTotalLatencyUs);
+        LOG_PRINTLN("------------------------------------------------------------------");
 
         // DSP Block Execution Metrics
-        Serial.printf(" Block Time Avg:      %-6lld us  |  Block Time Max:      %-6lld us\n",
+        LOG_PRINTF(" Block Time Avg:      %-6lld us  |  Block Time Max:      %-6lld us\n",
                       stats.blockDurationAvgUs, stats.blockDurationMaxUs);
-        Serial.printf(" DSP CPU Load Est:    %5.1f %%    |  Audio Underruns:     %u\n",
+        LOG_PRINTF(" DSP CPU Load Est:    %5.1f %%    |  Audio Underruns:     %u\n",
                       stats.cpuLoadPercent, stats.underruns);
-        Serial.println("------------------------------------------------------------------");
+        LOG_PRINTLN("------------------------------------------------------------------");
 
         // Memory Status
-        Serial.printf(" Free Internal Heap:  %u KB     |  Free PSRAM:          %u MB / %u MB\n",
+        LOG_PRINTF(" Free Internal Heap:  %u KB     |  Free PSRAM:          %u MB / %u MB\n",
                       (unsigned)freeHeap, (unsigned)freePsram, (unsigned)totalPsram);
-        Serial.print(" [KEYS] SF2s: ");
+        LOG_PRINT(" [KEYS] SF2s: ");
         for (int i = 0; i < sound.getSoundFontCount(); i++) {
-            Serial.printf("'%d'=%s  ", i + 1, sound.getSoundFontName(i));
+            LOG_PRINTF("'%d'=%s  ", i + 1, sound.getSoundFontName(i));
         }
-        Serial.println("| 's'=SoundFont | 'd'=WavDSP | 'm'=Synth | 'i'=INT | 'r'=Reset | 'p'=Print");
-        Serial.println("==================================================================\n");
+        LOG_PRINTLN("| 's'=SoundFont | 'd'=WavDSP | 'm'=Synth | 'i'=INT | 'r'=Reset | 'p'=Benchmark | 'l'=Logging");
+        LOG_PRINTLN("==================================================================\n");
 
         sound.resetPeriodicStats();
         lastLogTime = now;

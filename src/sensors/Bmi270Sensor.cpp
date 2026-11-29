@@ -1,4 +1,5 @@
 #include "Bmi270Sensor.h"
+#include "../SerialLogging.h"
 #include "../configuration/config.h"
 #include <SPI.h>
 
@@ -10,8 +11,8 @@ constexpr float SMOOTHING_ALPHA = 0.3f;
 bool Bmi270Sensor::begin() {
     sensorConnected = false;
 
-    Serial.println("\n========================================");
-    Serial.println("[BMI270] Initializing Motion Sensor via high-speed SPI...");
+    LOG_PRINTLN("\n========================================");
+    LOG_PRINTLN("[BMI270] Initializing Motion Sensor via high-speed SPI...");
 
     pinMode(PIN_BMI270_CS, OUTPUT);
     digitalWrite(PIN_BMI270_CS, HIGH);
@@ -22,12 +23,12 @@ bool Bmi270Sensor::begin() {
 
     int8_t status = bmi.beginSPI(PIN_BMI270_CS, SPI_CLOCK_FREQUENCY, SPI);
     if (status != BMI2_OK) {
-        Serial.printf("[BMI270] 10 MHz returned %d, attempting 4 MHz fallback...\n", status);
+        LOG_PRINTF("[BMI270] 10 MHz returned %d, attempting 4 MHz fallback...\n", status);
         status = bmi.beginSPI(PIN_BMI270_CS, 4000000, SPI);
     }
 
     if (status != BMI2_OK) {
-        Serial.printf("[BMI270 ERROR] Init failed (error code: %d)\n", status);
+        LOG_PRINTF("[BMI270 ERROR] Init failed (error code: %d)\n", status);
         return false;
     }
 
@@ -39,16 +40,19 @@ bool Bmi270Sensor::begin() {
         status = bmi.setConfig(gyroConfig);
     }
     if (status != BMI2_OK) {
-        Serial.printf("[BMI270 ERROR] Unable to configure gyroscope range (error code: %d)\n", status);
+        LOG_PRINTF("[BMI270 ERROR] Unable to configure gyroscope range (error code: %d)\n", status);
         return false;
     }
 
     sensorConnected = true;
-    Serial.println("[BMI270] Connected; gyroscope range +/-2000 deg/s");
+    LOG_PRINTLN("[BMI270] Connected; gyroscope range +/-2000 deg/s");
     calibrateGyro();
     captureReferenceOrientation();
-    configureMotionInterrupt();
-    Serial.println("[BMI270] Calibration & interrupt setup done.\n========================================\n");
+    if (!configureMotionInterrupt()) {
+        sensorConnected = false;
+        return false;
+    }
+    LOG_PRINTLN("[BMI270] Calibration & interrupt setup done.\n========================================\n");
     return true;
 }
 
@@ -110,15 +114,15 @@ void Bmi270Sensor::enableDataReadyInterrupt(bool enable) {
 
     if (enable) {
         bmi.mapInterruptToPin(BMI2_DRDY_INT, BMI2_INT1);
-        Serial.println("[BMI270] INT1 set to continuous DATA READY interrupt (100-200 Hz)");
+        LOG_PRINTLN("[BMI270] INT1 set to continuous DATA READY interrupt (100-200 Hz)");
     } else {
         bmi.mapInterruptToPin(BMI2_ANY_MOTION_INT, BMI2_INT1);
-        Serial.println("[BMI270] INT1 set to ANY MOTION interrupt (movement/tap trigger)");
+        LOG_PRINTLN("[BMI270] INT1 set to ANY MOTION interrupt (movement/tap trigger)");
     }
 }
 
 void Bmi270Sensor::calibrateGyro() {
-    Serial.println("[BMI270] Calibrating gyro... keep device still");
+    LOG_PRINTLN("[BMI270] Calibrating gyro... keep device still");
 
     constexpr int SAMPLE_COUNT = 200;
     float sumX = 0.0f;
@@ -158,14 +162,18 @@ void Bmi270Sensor::captureReferenceOrientation() {
     pitchReference = atan2f(-accelX, sqrtf(accelY * accelY + accelZ * accelZ)) * RAD_TO_DEG;
     smoothRoll = rollReference;
     smoothPitch = pitchReference;
-    Serial.printf("[BMI270] Tilt 0-point: roll=%.1f pitch=%.1f deg\n", rollReference, pitchReference);
+    LOG_PRINTF("[BMI270] Tilt 0-point: roll=%.1f pitch=%.1f deg\n", rollReference, pitchReference);
 }
 
-void Bmi270Sensor::configureMotionInterrupt() {
+bool Bmi270Sensor::configureMotionInterrupt() {
     bmi2_int_pin_config pinConfig;
     memset(&pinConfig, 0, sizeof(pinConfig));
     pinConfig.pin_type = BMI2_INT1;
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    pinConfig.int_latch = BMI2_INT_LATCH;
+#else
     pinConfig.int_latch = BMI2_INT_NON_LATCH;
+#endif
     pinConfig.pin_cfg[0].lvl = BMI2_INT_ACTIVE_HIGH;
     pinConfig.pin_cfg[0].od = BMI2_INT_PUSH_PULL;
     pinConfig.pin_cfg[0].output_en = BMI2_INT_OUTPUT_ENABLE;
@@ -174,6 +182,17 @@ void Bmi270Sensor::configureMotionInterrupt() {
     int8_t pinError = bmi.setInterruptPinConfig(pinConfig);
     int8_t featureError = bmi.enableFeature(BMI2_ANY_MOTION);
     int8_t mapError = bmi.mapInterruptToPin(BMI2_ANY_MOTION_INT, BMI2_INT1);
-    Serial.printf("[BMI270] INT1 Configured (Pin: %d, Feature: %d, Map: %d)\n",
+    LOG_PRINTF("[BMI270] INT1 Configured (Pin: %d, Feature: %d, Map: %d)\n",
                   pinError, featureError, mapError);
+    return pinError == BMI2_OK && featureError == BMI2_OK && mapError == BMI2_OK;
+}
+
+bool Bmi270Sensor::clearMotionInterrupt() {
+    uint16_t status = 0;
+    const int8_t result = bmi.getInterruptStatus(&status);
+    if (result != BMI2_OK) {
+        LOG_PRINTF("[BMI270 ERROR] Cannot clear INT1 (error code: %d)\n", result);
+        return false;
+    }
+    return true;
 }

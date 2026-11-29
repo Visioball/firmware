@@ -1,4 +1,5 @@
 #include "Sound.h"
+#include "../../SerialLogging.h"
 #include <esp_timer.h>
 #include <cmath>
 #include <cstring>
@@ -24,11 +25,11 @@ bool Sound::init(const char* wavPath, int blockSize) {
     effectMutex = xSemaphoreCreateMutex();
     blockBuffer = static_cast<float*>(calloc(256, sizeof(float)));
     if (!effectMutex || !blockBuffer) {
-        Serial.println("[SOUND] Unable to allocate renderer resources");
+        LOG_PRINTLN("[SOUND] Unable to allocate renderer resources");
         return false;
     }
     if (!wavDsp.initialize(wavPath)) {
-        Serial.println("[SOUND] Unable to load WAV source");
+        LOG_PRINTLN("[SOUND] Unable to load WAV source");
         return false;
     }
     wavLoaded = true;
@@ -60,7 +61,7 @@ bool Sound::selectSoundFontIndex(int index) {
     const bool selected = soundFont.select(index);
     soundFontLoaded = selected;
     if (selected) selectedSoundFont = index;
-    else Serial.printf("[SOUND] Failed to load SoundFont: %s\n", soundFont.name(index));
+    else LOG_PRINTF("[SOUND] Failed to load SoundFont: %s\n", soundFont.name(index));
     xSemaphoreGive(effectMutex);
     return selected;
 }
@@ -98,7 +99,7 @@ bool Sound::selectEffectIndex(int index) {
         selectedWav = index - count;
         wavLoaded = wavDsp.initialize(wavDsp.path(selectedWav), stats.sampleRate);
         if (!wavLoaded) {
-            Serial.printf("[SOUND] Failed to load WAV: %s\n", wavDsp.path(selectedWav));
+            LOG_PRINTF("[SOUND] Failed to load WAV: %s\n", wavDsp.path(selectedWav));
         }
         xSemaphoreGive(effectMutex);
         if (!wavLoaded) return false;
@@ -111,7 +112,7 @@ bool Sound::selectEffectIndex(int index) {
 
 void Sound::setBlockSize(int size) {
     if (size != 128 && size != 256) {
-        Serial.println("[SOUND] Block size must be 128 or 256");
+        LOG_PRINTLN("[SOUND] Block size must be 128 or 256");
         return;
     }
     taskENTER_CRITICAL(&statsMux);
@@ -129,11 +130,18 @@ void Sound::triggerMotionInterrupt(int64_t timestamp) {
     if (audioTaskHandle) vTaskNotifyGiveFromISR(audioTaskHandle, nullptr);
 }
 
-void Sound::updateMotion(float movement, float roll, float pitch, float rollingSpeed) {
+void Sound::updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now) {
     xSemaphoreTake(effectMutex, portMAX_DELAY);
     wavDsp.setRollingSpeed(rollingSpeed);
     if (activeEffect) activeEffect->update(movement, roll, pitch);
     xSemaphoreGive(effectMutex);
+
+    if (movement > Config::Motion::STATIONARY_THRESHOLD) {
+        lastMotionTime = now;
+    } else if (now - lastMotionTime >= 300 && now - lastHeartbeatCycleTime >= 1000) {
+        lastHeartbeatCycleTime = now;
+        triggerHeartbeat(0.5f);
+    }
 }
 
 void Sound::resetRollingSpeed() {
@@ -154,13 +162,13 @@ bool Sound::update() {
 
 void Sound::setMasterVolume(float percent) {
     if (!std::isfinite(percent)) {
-        Serial.println("[SOUND] Volume must be finite");
+        LOG_PRINTLN("[SOUND] Volume must be finite");
         return;
     }
     percent = constrain(percent, 0.0f, Config::Sound::MAX_VOLUME);
     const float value = percent / 100.0f;
     if (std::fabs(value - masterVolume.load()) > 0.001f) {
-        Serial.printf("[SOUND] Master volume: %.0f%% -> %.0f%%\n", getMasterVolume(), percent);
+        LOG_PRINTF("[SOUND] Master volume: %.0f%% -> %.0f%%\n", getMasterVolume(), percent);
         masterVolume = value;
     }
 }
@@ -197,7 +205,7 @@ void Sound::setEffectType(SoundEffectType type) {
     switch (type) {
     case SoundEffectType::SoundFont:
         if (!soundFontLoaded && !selectSoundFontIndex(selectedSoundFont >= 0 ? selectedSoundFont : 0)) {
-            Serial.println("[SOUND] SoundFont selection failed");
+            LOG_PRINTLN("[SOUND] SoundFont selection failed");
             break;
         }
         setEffect(soundFont);
@@ -205,7 +213,7 @@ void Sound::setEffectType(SoundEffectType type) {
     case SoundEffectType::WavDSP:
         if (!wavLoaded) {
             if (!selectEffectIndex(getSoundFontCount() + selectedWav)) {
-                Serial.println("[SOUND] WAV selection failed");
+                LOG_PRINTLN("[SOUND] WAV selection failed");
             }
         } else {
             setEffect(wavDsp);
@@ -258,7 +266,8 @@ void Sound::renderTaskLoop() {
         int peak = 0;
         int64_t sum = 0;
         for (int i = 0; i < count; ++i) {
-            pcm[i] = static_cast<int16_t>(constrain(blockBuffer[i] * 32767.0f, -32768.0f, 32767.0f));
+            pcm[i] = static_cast<int16_t>(constrain(
+                blockBuffer[i] * Config::Sound::OUTPUT_GAIN * 32767.0f, -32768.0f, 32767.0f));
             const int magnitude = std::abs(static_cast<int>(pcm[i]));
             peak = max(peak, magnitude);
             sum += magnitude;
@@ -266,7 +275,7 @@ void Sound::renderTaskLoop() {
         size_t bytesWritten = 0;
         if (!output.write(pcm, count, speakers, bytesWritten)) {
             running = false;
-            Serial.println("[SOUND] Renderer stopped after output failure");
+            LOG_PRINTLN("[SOUND] Renderer stopped after output failure");
             return;
         }
         taskENTER_CRITICAL(&statsMux);

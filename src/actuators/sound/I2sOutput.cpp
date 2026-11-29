@@ -1,4 +1,5 @@
 #include "I2sOutput.h"
+#include "../../SerialLogging.h"
 #include "../../configuration/config.h"
 
 I2sOutput::~I2sOutput() {
@@ -32,7 +33,7 @@ bool I2sOutput::begin(uint32_t sampleRate, int blockSize) {
         error = i2s_channel_init_std_mode(channel, &format);
     }
     if (error == ESP_OK) error = i2s_channel_enable(channel);
-    if (error != ESP_OK) Serial.printf("[SOUND] I2S initialization failed (%d)\n", error);
+    if (error != ESP_OK) LOG_PRINTF("[SOUND] I2S initialization failed (%d)\n", error);
     return error == ESP_OK;
 }
 
@@ -40,14 +41,14 @@ bool I2sOutput::write(const int16_t* mono, size_t count, const Speakers&, size_t
     // Compatibility output duplicates mono; six discrete outputs require the PCM1681 driver.
     int16_t stereo[512];
     if (count > 256 || !channel) {
-        Serial.println("[SOUND] Invalid I2S block or uninitialized output");
+        LOG_PRINTLN("[SOUND] Invalid I2S block or uninitialized output");
         return false;
     }
     for (size_t i = 0; i < count; ++i) stereo[i * 2] = stereo[i * 2 + 1] = mono[i];
     const size_t expected = count * 2 * sizeof(int16_t);
     const esp_err_t error = i2s_channel_write(channel, stereo, expected, &bytesWritten, portMAX_DELAY);
     if (error != ESP_OK || bytesWritten != expected) {
-        Serial.printf("[SOUND] I2S write failed (%d, %u/%u bytes)\n", error,
+        LOG_PRINTF("[SOUND] I2S write failed (%d, %u/%u bytes)\n", error,
                       static_cast<unsigned>(bytesWritten), static_cast<unsigned>(expected));
         return false;
     }
