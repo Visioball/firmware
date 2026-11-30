@@ -28,6 +28,8 @@ namespace Config {
         constexpr uint8_t SPI_SCK      = 12;
         constexpr uint8_t SPI_MISO     = 13;
         constexpr uint8_t BMI270_INT1  = 14;
+        constexpr uint8_t BATTERY_ADC  = 9;
+        constexpr uint8_t CHARGING_DETECT = 8;
 #elif defined(VISIOBALL_BMI270)
         // Seeed XIAO ESP32S3
         constexpr uint8_t LED_DATA      = D5;
@@ -87,5 +89,13 @@ namespace Config {
         constexpr uint32_t LOST_CONNECTION_INACTIVITY_MS = 10 * 60 * 1000; // 10 minutes
         constexpr uint32_t BATTERY_REFRESH_MS = 10 * 1000;           // 10 seconds
         constexpr uint32_t INTERRUPT_RETRY_MS = 1000;                 // 1 second
+        constexpr uint32_t BATTERY_DIVIDER_TOP_OHMS = 47000;
+        constexpr uint32_t BATTERY_DIVIDER_BOTTOM_OHMS = 100000;
+    }
+
+    namespace Ota {
+        constexpr char ACCESS_POINT_SSID[] = "VISIOBALL_OTA";
+        constexpr uint32_t CHARGER_DEBOUNCE_MS = 300;
+        constexpr uint32_t RETRY_INTERVAL_MS = 5000;
     }
 }

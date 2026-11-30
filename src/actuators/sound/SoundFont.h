@@ -262,7 +262,31 @@ public:
 
     void triggerHeartbeat(float intensity = 0.5f) override {
         if (!isBusyLoading && sampleData && zoneCount > 0) {
-            noteOn(48, constrain(0.18f + intensity * 0.22f, 0.12f, 0.50f));
+            float noteVelocity = constrain(0.18f + intensity * 0.22f, 0.12f, 0.50f);
+            int velocityValue = constrain((int)(noteVelocity * 127), 1, 127);
+            int note = 48;
+            bool matchingZone = false;
+            for (size_t zoneIndex = 0; zoneIndex < zoneCount; zoneIndex++) {
+                const SoundFontZone& zone = zones[zoneIndex];
+                if (zone.sampleEnd > zone.sampleStart &&
+                    note >= zone.loKey && note <= zone.hiKey &&
+                    velocityValue >= zone.loVel && velocityValue <= zone.hiVel) {
+                    matchingZone = true;
+                    break;
+                }
+            }
+            if (!matchingZone) {
+                for (size_t zoneIndex = 0; zoneIndex < zoneCount; zoneIndex++) {
+                    const SoundFontZone& zone = zones[zoneIndex];
+                    if (zone.sampleEnd <= zone.sampleStart) continue;
+                    note = constrain((int)zone.rootKey, (int)zone.loKey, (int)zone.hiKey);
+                    velocityValue = constrain(velocityValue, (int)zone.loVel, (int)zone.hiVel);
+                    noteVelocity = velocityValue / 127.0f;
+                    matchingZone = true;
+                    break;
+                }
+            }
+            if (matchingZone) noteOn(note, noteVelocity);
         }
     }
 

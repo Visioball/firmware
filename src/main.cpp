@@ -19,6 +19,9 @@
 #include "actuators/sound/I2sOutput.h"
 #include "actuators/sound/Sound.h"
 #include "connections/ble.h"
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include "connections/OtaAccessPoint.h"
+#endif
 #include "debug/DebugLogger.h"
 #include "energy/Energy.h"
 #include "sensors/Bmi270Sensor.h"
@@ -77,7 +80,12 @@ I2sOutput audioOutput;
 Sound sound(audioOutput);
 volatile uint32_t hardwareIsrCounter = 0;
 DebugLogger debug(sound, sensor, hardwareIsrCounter);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+DevKitBatteryLevelMeter batteryLevelMeter(Config::Pins::BATTERY_ADC);
+Energy energy(batteryLevelMeter);
+#else
 Energy energy;
+#endif
 #else
 class DisabledAudio final : public IActuator {
 public:
@@ -175,6 +183,10 @@ CommunicationProtocol::DeviceStatus deviceStatus() {
   status.audioPlaying = IsPlayingBLE();
   status.audioVolume = static_cast<uint8_t>(roundf(sound.getMasterVolume()));
   status.batteryAvailable = energy.getCachedBatteryLevel(status.batteryLevel, millis());
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  status.chargingAvailable = true;
+  status.charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
+#endif
   const int selectedMode = sound.getEffectIndex();
   status.audioModeIndex = selectedMode >= 0 ? static_cast<uint8_t>(selectedMode)
                                           : CommunicationProtocol::NO_AUDIO_MODE;
@@ -234,6 +246,9 @@ void runSystemTask(void*) {
       applyLightSettings();
     }
     publishDeviceStatus(deviceStatus());
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    OtaAccessPoint::update();
+#endif
     if (!updateBall()) {
       sound.resetRollingSpeed();
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
@@ -249,7 +264,8 @@ void runSystemTask(void*) {
     } else if (interruptResult == MotionInterruptResult::Restored) {
       LOG_PRINTLN("[ENERGY] Motion interrupt restored.");
     }
-    if (energy.shouldSleep(millis()) && !bleClientConnected()) {
+    if (energy.shouldSleep(millis()) && !bleClientConnected() &&
+        !OtaAccessPoint::active()) {
       digitalWrite(Config::Pins::MAX98357_SD, LOW);
       lightOutput.clear();
       lightOutput.show();
@@ -268,6 +284,8 @@ void setup() {
   Serial.begin(115200);
 #ifdef VISIOBALL_BMI270
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  pinMode(Config::Pins::CHARGING_DETECT, INPUT);
+  OtaAccessPoint::begin();
   pinMode(Config::Pins::MAX98357_SD, OUTPUT);
   digitalWrite(Config::Pins::MAX98357_SD, LOW);
   const esp_err_t rtcResult = rtc_gpio_deinit(static_cast<gpio_num_t>(Config::Pins::BMI270_INT1));
@@ -350,6 +368,9 @@ void setup() {
     LOG_FLUSH();
     esp_restart();
   }
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  OtaAccessPoint::confirmBoot();
+#endif
 #else
   LOG_PRINTLN("MPU9250 ready.");
   SerialLogging::finishStartup();

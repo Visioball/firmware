@@ -192,6 +192,11 @@ int main() {
   status.audioModeIndex = 4;
   packet = CommunicationProtocol::encode(status);
   assert((packet == std::array<uint8_t, 6>{2, 31, 128, 42, 75, 4}));
+  assert(BatteryLevelMeter::estimateSingleCellPercent(2900) == 0);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(3000) == 0);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(3750) == 40);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(4200) == 100);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(4300) == 100);
 
   Energy withoutBatteryMeter;
   uint8_t unavailableLevel = 42;

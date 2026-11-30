@@ -13,7 +13,8 @@ The board is selected with the PlatformIO environment, defined in
 
 - Terminal: `pio run -e esp32-s3-devkitc1-n16r2`,
   `pio run -e seeed_xiao_esp32s3` or
-  `pio run -e esp32-s3-devkitc1-n32r16`, with `-t upload` to flash.
+  `pio run -e esp32-s3-devkitc1-n32r16`, with `-t upload` to flash. For
+  DevKit OTA, use `esp32-s3-devkitc1-n32r16-ota`.
 - VS Code: use the PlatformIO environment switcher in the status bar
   (the folder icon with the env name) to pick the board for build,
   upload and monitor.
@@ -79,6 +80,21 @@ All three boards use the same model in `src/` and the same `src/main.cpp`:
   Its custom PlatformIO board profile is `esp32-s3-devkitc1-n32r16`
   (32 MB octal flash, 16 MB octal PSRAM). The serial monitor uses the
   board's USB/UART connector at 115200 baud.
+
+### Local DevKit OTA
+
+The DevKit starts the `VISIOBALL_OTA` Wi-Fi access point while GPIO 8 detects
+charger input. Connect the PC to that network, then upload firmware with
+`pio run -e esp32-s3-devkitc1-n32r16-ota -t upload`. Upload the LittleFS image
+with `pio run -e esp32-s3-devkitc1-n32r16-ota -t uploadfsota`. The access point
+uses `192.168.4.1` and stops when charger input is removed.
+
+The first install of the new partition table must be done over USB. The
+partition table preserves the factory image and adds two OTA firmware slots;
+startup verification enables rollback if a new firmware image fails to boot.
+Filesystem images are written in place and do not have rollback, so do not
+disconnect power during a filesystem upload. The temporary access point has
+no Wi-Fi password and is only enabled while charger input is detected.
 
 The MPU9250 DevKit uses the 18-position test mapping; the XIAO and BMI270
 DevKit v1.1 use the 72-position Fusion mapping below. All builds continuously
@@ -153,6 +169,8 @@ default and can send a duplicate of LEDs 37-72:
 | GPIO 12 | BMI270 | SCL / SCK | SPI clock |
 | GPIO 13 | BMI270 | SDO / MISO | SPI MISO |
 | GPIO 14 | BMI270 | INT1 | Active-high any-motion interrupt |
+| GPIO 9 (D9) | Battery divider | 47 kΩ from battery/VBAT, 100 kΩ to GND | ADC; 100 nF from ADC node to GND recommended for stability |
+| GPIO 8 | HW-373 VIN divider | 470 kΩ from VIN, 470 kΩ to GND | Digital VIN-presence detection, not a charge-current measurement |
 | GPIO 40 | SK6812 LED 1 | DIN | Add 330-470 ohm series resistor near first LED |
 | GPIO 39 | SK6812 LED 37 (optional split wiring) | DIN | Enable second output in config; add 330-470 ohm series resistor |
 
@@ -259,10 +277,14 @@ Update both the app and firmware; the old app cannot decode status v2.
 
 Light enabled is the configured setting; a deliberate BLE disconnect can
 temporarily turn the LEDs off. Audio playing is independent of volume, so
-zero volume mutes without pausing playback. Charging is unknown unless bit 3
-is set. Neither BMI270 board currently has a battery meter or charging sensor
-connected: both availability bits remain clear. Existing JSON configuration
-and legacy battery commands remain unchanged.
+zero volume mutes without pausing playback. On the DevKit, battery percentage
+is estimated from the single-cell battery voltage on GPIO 9 (D9) using the
+47 kΩ/100 kΩ divider. The estimate uses a typical Li-ion voltage curve and is
+approximate, especially under load. GPIO 8 reports whether HW-373 VIN is
+present through its 470 kΩ/470 kΩ divider; this detects input power, not
+whether charging current is flowing. The XIAO build does not report battery
+or charging status. Existing JSON configuration and legacy battery commands
+remain unchanged.
 
 The XIAO build addresses 72 LEDs as one string. Its position array contains
 Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:
@@ -380,11 +402,10 @@ uploading new firmware.
   PCM1681-style driver.
 - `LightEffectType` is vocabulary for future selection; it does not yet
   create effects or extend the JSON protocol.
-- Battery measurement is not yet available on the BMI270 builds: there is no
-  battery-voltage ADC connection, charging sensor or meter implementation.
-  Add a suitable measurement circuit before enabling measurements or calling
-  BLE `sendBattery`.
-  See [Seeed's battery usage documentation](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/#battery-usage).
+- Battery measurement is available on the DevKit build through its GPIO 9
+  voltage divider. The XIAO build has no battery measurement connection.
+  Charging status on the DevKit indicates HW-373 VIN presence, not verified
+  charging current. See [Seeed's battery usage documentation](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/#battery-usage).
 
 The motion, light, and sound services must outlive the `Ball` that references
 them. The shared `Orientation` must outlive both `Motion` and `Spatial`.

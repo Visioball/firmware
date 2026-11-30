@@ -6,7 +6,11 @@
       "ledData2": 39,
       "max98357Sd": 4,
       "i2s": { "data": 5, "bck": 6, "ws": 7 },
-      "bmi270": { "cs": 10, "mosi": 11, "sck": 12, "miso": 13, "int1": 14 }
+      "bmi270": { "cs": 10, "mosi": 11, "sck": 12, "miso": 13, "int1": 14 },
+      "batteryAdc": 9,
+      "batteryDivider": { "topOhms": 47000, "bottomOhms": 100000 },
+      "chargingDetect": 8,
+      "otaAccessPoint": "VISIOBALL_OTA"
     },
     "seeed_xiao_esp32s3": {
       "ledData": 6,

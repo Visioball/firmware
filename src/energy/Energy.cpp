@@ -7,6 +7,46 @@
 #include "../SerialLogging.h"
 #endif
 
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+bool DevKitBatteryLevelMeter::readLevel(uint8_t &percent) {
+  constexpr uint32_t SAMPLE_COUNT = 32;
+  constexpr uint32_t MIN_BATTERY_MILLIVOLTS = 2000;
+  constexpr uint32_t MAX_BATTERY_MILLIVOLTS = 4500;
+
+  pinMode(pin_, INPUT);
+  analogReadResolution(12);
+  analogSetAttenuation(ADC_11db);
+  analogReadMilliVolts(pin_);
+
+  uint64_t adcMillivoltsSum = 0;
+  for (uint32_t sample = 0; sample < SAMPLE_COUNT; ++sample) {
+    adcMillivoltsSum += analogReadMilliVolts(pin_);
+    delayMicroseconds(100);
+  }
+  const uint32_t adcMillivolts = adcMillivoltsSum / SAMPLE_COUNT;
+  const uint32_t dividerRatioNumerator = Config::Energy::BATTERY_DIVIDER_TOP_OHMS +
+                                        Config::Energy::BATTERY_DIVIDER_BOTTOM_OHMS;
+  const uint32_t batteryMillivolts = static_cast<uint32_t>(
+      (static_cast<uint64_t>(adcMillivolts) * dividerRatioNumerator +
+       Config::Energy::BATTERY_DIVIDER_BOTTOM_OHMS / 2) /
+      Config::Energy::BATTERY_DIVIDER_BOTTOM_OHMS);
+  if (batteryMillivolts < MIN_BATTERY_MILLIVOLTS ||
+      batteryMillivolts > MAX_BATTERY_MILLIVOLTS) {
+    LOG_PRINTF("[BATTERY] D9/GPIO%u: ADC %u mV, battery %u mV; outside valid range\n",
+               static_cast<unsigned int>(pin_), static_cast<unsigned int>(adcMillivolts),
+               static_cast<unsigned int>(batteryMillivolts));
+    return false;
+  }
+
+  percent = BatteryLevelMeter::estimateSingleCellPercent(batteryMillivolts);
+  LOG_PRINTF("[BATTERY] D9/GPIO%u: ADC %u mV, battery %u mV, %u%%\n",
+             static_cast<unsigned int>(pin_), static_cast<unsigned int>(adcMillivolts),
+             static_cast<unsigned int>(batteryMillivolts),
+             static_cast<unsigned int>(percent));
+  return true;
+}
+#endif
+
 Energy::Energy(BatteryLevelMeter &batteryLevelMeter)
     : batteryLevelMeter_(&batteryLevelMeter) {}
 
