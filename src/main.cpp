@@ -8,6 +8,9 @@
 #include "actuators/light/LightSettings.h"
 #include "actuators/light/LEDOutput.h"
 #include "actuators/light/effects/HorizontalSplit.h"
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include "actuators/light/effects/ChargingFlow.h"
+#endif
 
 #ifdef VISIOBALL_BMI270
 #include <LittleFS.h>
@@ -98,6 +101,9 @@ uint32_t lastPrintTime = 0;
 
 Ball ball(motion, light, sound);
 HorizontalSplit horizontalSplit({255, 0, 0, 0}, {});
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+ChargingFlow chargingFlow;
+#endif
 
 LightSettings lightSettings;
 
@@ -111,6 +117,19 @@ void applyLightSettings() {
   const Color color{lightSettings.red, lightSettings.green, lightSettings.blue, 0};
   horizontalSplit.setTopColor(color);
 }
+
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+void updateChargingLightEffect() {
+  chargingFlow.setFrameTime(millis());
+  if (digitalRead(Config::Pins::CHARGING_DETECT) == HIGH) {
+    light.setEffect(chargingFlow);
+    light.setEnabled(true);
+    return;
+  }
+  light.setEffect(horizontalSplit);
+  light.setEnabled(lightSettings.enabled && bleLinkState() != BleLinkState::Disconnected);
+}
+#endif
 
 #ifdef VISIOBALL_BMI270
 void updateAudioMotion(const Bmi270AudioSample& sample, uint32_t now, int64_t measurementStartUs) {
@@ -245,6 +264,9 @@ void runSystemTask(void*) {
                                    link == BleLinkState::Lost, millis())) {
       applyLightSettings();
     }
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    updateChargingLightEffect();
+#endif
     publishDeviceStatus(deviceStatus());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
     OtaAccessPoint::update();
