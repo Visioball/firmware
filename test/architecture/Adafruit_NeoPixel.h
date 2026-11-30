@@ -1,4 +1,6 @@
-#pragma once
+// Match the library guard to prevent an editor fallback from loading both classes.
+#ifndef ADAFRUIT_NEOPIXEL_H
+#define ADAFRUIT_NEOPIXEL_H
 
 #include <cassert>
 #include <cstddef>
@@ -25,3 +27,5 @@ public:
   uint8_t brightness = 0;
   int showCount = 0;
 };
+
+#endif

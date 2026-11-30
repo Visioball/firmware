@@ -3,6 +3,7 @@
 #include <cmath>
 #include <limits>
 
+#include "Adafruit_NeoPixel.h"
 #include "Ball.h"
 #include "actuators/light/Light.h"
 #include "actuators/light/LED.h"
@@ -176,6 +177,63 @@ void testRollingSpeed() {
   assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.75f * 3.14159265f) < 0.001f);
 }
 
+void testLightStatusLifecycle() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  assert(motion.begin() && motion.update());
+  Spatial spatial(orientation);
+  FakeLightOutput output;
+  Light light(output, spatial, 72);
+  std::array<Vector3, 72> positions;
+  positions.fill({0, 0, 1});
+  assert(light.begin(positions.data(), false));
+  LightSettings settings;
+  settings.enabled = false;
+  settings.intensity = 77;
+  settings.red = 12;
+  settings.green = 34;
+  settings.blue = 56;
+  light.setSettings(settings);
+
+  light.updateStatus(false, false, 500);
+  assert(light.isEnabled() && light.update());
+  assert(output.pixels[63].blue > 0 && output.pixels[71].blue > 0);
+  assert(output.pixels[62].blue == 0 && output.pixels[1].green == 0);
+  light.updateStatus(true, false, 500);
+  assert(light.update());
+  assert(output.pixels[1].green > 0 && output.pixels[71].blue > 0);
+  light.updateStatus(true, true, 500);
+  assert(light.update());
+  assert(output.pixels[1].green > 0 && output.pixels[71].blue == 0);
+  light.applySettings(true);
+  light.updateStatus(false, true, 600);
+  assert(!light.isEnabled() && light.update());
+  for (const Color &pixel : output.pixels) {
+    assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
+  }
+  assert(!light.settings().enabled && light.settings().intensity == 77);
+
+  settings.enabled = true;
+  light.setSettings(settings);
+  light.updateStatus(false, true, 700);
+  assert(light.update());
+  assert(output.pixels[0].red == 12 && output.pixels[0].green == 34 &&
+         output.pixels[0].blue == 56);
+  light.applySettings(false);
+  assert(!light.isEnabled());
+  light.renderStartupBatteryLevel(50, 250);
+  assert(output.brightness == 77);
+  assert(output.pixels[0].red == 255 && output.pixels[0].green == 255);
+  assert(output.pixels[63].red == 0 && output.pixels[63].green == 0);
+  light.clear();
+  for (const Color &pixel : output.pixels) {
+    assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
+  }
+}
+
 void testStartupBatteryIndicator() {
   constexpr size_t CHARGING_LEDS[] = {0, 1, 2, 6, 7, 8, 18, 19, 20, 21, 22, 23};
   for (size_t id = 0; id < 72; ++id) {
@@ -296,6 +354,7 @@ void testStatusSoundSequence() {
 }
 
 int main() {
+  testLightStatusLifecycle();
   testStartupBatteryIndicator();
   testStatusSoundEvents();
   testStatusSoundSequence();

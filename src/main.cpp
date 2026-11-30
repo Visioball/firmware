@@ -5,15 +5,9 @@
 #include "Ball.h"
 #include "configuration/config.h"
 #include "actuators/light/LEDPositions.h"
-#include "actuators/light/LightSettings.h"
 #include "actuators/light/LEDOutput.h"
-#include "actuators/light/effects/HorizontalSplit.h"
-#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-#include "actuators/light/effects/ChargingFlow.h"
-#endif
 
 #ifdef VISIOBALL_BMI270
-#include <LittleFS.h>
 #include <esp_system.h>
 #include <esp_timer.h>
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
@@ -89,6 +83,7 @@ Energy energy(batteryLevelMeter);
 #else
 Energy energy;
 #endif
+BleController bleController(sound, light, energy);
 #else
 class DisabledAudio final : public IActuator {
 public:
@@ -100,62 +95,6 @@ uint32_t lastPrintTime = 0;
 #endif
 
 Ball ball(motion, light, sound);
-HorizontalSplit horizontalSplit({255, 0, 0, 0}, {});
-#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-ChargingFlow chargingFlow;
-#endif
-
-LightSettings lightSettings;
-
-void applyLightSettings() {
-#ifdef VISIOBALL_BMI270
-  light.setEnabled(lightSettings.enabled && bleLinkState() != BleLinkState::Disconnected);
-#else
-  light.setEnabled(lightSettings.enabled);
-#endif
-  light.setLevel(lightSettings.intensity);
-  const Color color{lightSettings.red, lightSettings.green, lightSettings.blue, 0};
-  horizontalSplit.setTopColor(color);
-}
-
-#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-void showStartupBatteryLevel() {
-  uint8_t percent = 0;
-  if (!energy.getCachedBatteryLevel(percent, millis())) {
-    LOG_PRINTLN("[BATTERY] Startup indication skipped; battery level unavailable");
-    return;
-  }
-  lightOutput.setBrightness(lightSettings.intensity);
-  const uint32_t startedAt = millis();
-  uint32_t elapsed = 0;
-  while (elapsed < ChargingFlow::STARTUP_BATTERY_DURATION_MS) {
-    lightOutput.clear();
-    for (size_t i = 0; i < ACTIVE_LED_COUNT; ++i) {
-      lightOutput.setPixel(i, ChargingFlow::startupBatteryColor(i, percent, elapsed));
-    }
-    lightOutput.show();
-    delay(10);
-    elapsed = millis() - startedAt;
-  }
-  lightOutput.clear();
-  lightOutput.show();
-}
-
-void updateChargingLightEffect() {
-  chargingFlow.setFrameTime(millis());
-  const bool charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
-  const bool connected = bleClientConnected();
-  if (charging || !connected) {
-    chargingFlow.setCharging(charging);
-    chargingFlow.setNfcIndicator(!connected);
-    light.setEffect(chargingFlow);
-    light.setEnabled(true);
-    return;
-  }
-  light.setEffect(horizontalSplit);
-  light.setEnabled(lightSettings.enabled && bleLinkState() != BleLinkState::Disconnected);
-}
-#endif
 
 #ifdef VISIOBALL_BMI270
 void updateAudioMotion(const Bmi270AudioSample& sample, uint32_t now, int64_t measurementStartUs) {
@@ -195,72 +134,11 @@ bool updateBall() {
   if (ball.update()) return true;
 #endif
   LOG_PRINTLN("Ball update failed; clearing LEDs.");
-  lightOutput.clear();
-  lightOutput.show();
+  light.clear();
   return false;
 }
 
 #ifdef VISIOBALL_BMI270
-void applyReceivedConfiguration() {
-  ConfigurationUpdate update;
-  while (receiveConfiguration(update)) {
-    if (update.hasAudioMode && !sound.selectEffectIndex(update.audioModeIndex)) {
-      LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", update.audioModeIndex);
-    }
-    if (update.hasVolume) sound.setMasterVolume(update.volume);
-    if (update.hasLightStatus) lightSettings.enabled = update.light.enabled;
-    if (update.hasLightIntensity) lightSettings.intensity = update.light.intensity;
-    if (update.hasLightColor) {
-      lightSettings.red = update.light.red;
-      lightSettings.green = update.light.green;
-      lightSettings.blue = update.light.blue;
-    }
-    if (update.hasLightStatus || update.hasLightIntensity || update.hasLightColor) {
-      applyLightSettings();
-    }
-  }
-}
-
-CommunicationProtocol::DeviceStatus deviceStatus() {
-  CommunicationProtocol::DeviceStatus status;
-  status.lightEnabled = lightSettings.enabled;
-  status.lightIntensity = lightSettings.intensity;
-  status.audioPlaying = IsPlayingBLE();
-  status.audioVolume = static_cast<uint8_t>(roundf(sound.getMasterVolume()));
-  status.batteryAvailable = energy.getCachedBatteryLevel(status.batteryLevel, millis());
-#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-  status.chargingAvailable = true;
-  status.charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
-#endif
-  const int selectedMode = sound.getEffectIndex();
-  status.audioModeIndex = selectedMode >= 0 ? static_cast<uint8_t>(selectedMode)
-                                          : CommunicationProtocol::NO_AUDIO_MODE;
-  return status;
-}
-
-bool initializeAudio() {
-  if (!LittleFS.begin(false)) {
-    debug.printFileSystemMountFailed();
-    if (!LittleFS.begin(true)) {
-      debug.printFileSystemFailure();
-      return false;
-    }
-  }
-  debug.printFileSystemReady(LittleFS.usedBytes(), LittleFS.totalBytes());
-  constexpr char TRACK[] = "/Hedwigs Theme.wav";
-  if (!LittleFS.exists(TRACK)) debug.printMissingAudioTrack(TRACK);
-  if (!sound.init(TRACK)) {
-    debug.printAudioInitializationFailed();
-    return false;
-  }
-  debug.printSoundFontStatus(sound.scanSoundFonts());
-  if (!sound.initializeStatusSounds()) {
-    LOG_PRINTLN("[SYSTEM] Continuing without status sounds; check LittleFS audio files");
-  }
-  sound.setEffectType(SoundEffectType::Synth);
-  return true;
-}
-
 void IRAM_ATTR onMotionInterrupt() {
   hardwareIsrCounter = hardwareIsrCounter + 1;
 #ifndef VISIOBALL_ESP32_S3_DEVKITC1_V11
@@ -282,23 +160,24 @@ void runSystemTask(void*) {
   energy.beginMotionMonitoring(millis(), hardwareIsrCounter);
 #endif
   while (true) {
-    applyReceivedConfiguration();
+    bleController.applyConfiguration();
     const bool audioEnabled = IsPlayingBLE();
     sound.setEnabled(audioEnabled);
-    const CommunicationProtocol::DeviceStatus status = deviceStatus();
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    const bool charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
+    const CommunicationProtocol::DeviceStatus status = bleController.deviceStatus(true, charging);
+#else
+    const CommunicationProtocol::DeviceStatus status = bleController.deviceStatus(false, false);
+#endif
     sound.updateStatusSounds(status.chargingAvailable && status.charging, bleClientConnected(),
                              status.batteryAvailable, status.batteryLevel, millis());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
     digitalWrite(Config::Pins::MAX98357_SD,
                  audioEnabled || sound.statusSoundActive() ? HIGH : LOW);
 #endif
-    const BleLinkState link = bleLinkState();
-    if (energy.updateBleConnection(link == BleLinkState::Connected,
-                                   link == BleLinkState::Lost, millis())) {
-      applyLightSettings();
-    }
+    bleController.updateConnection(millis());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-    updateChargingLightEffect();
+    light.updateStatus(charging, bleClientConnected(), millis());
 #endif
     publishDeviceStatus(status);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
@@ -322,8 +201,7 @@ void runSystemTask(void*) {
     if (energy.shouldSleep(millis()) && !bleClientConnected() &&
         !OtaAccessPoint::active()) {
       digitalWrite(Config::Pins::MAX98357_SD, LOW);
-      lightOutput.clear();
-      lightOutput.show();
+      light.clear();
       if (!energy.enterDeepSleep(Config::Pins::BMI270_INT1)) {
         energy.recordActivity(millis());
       }
@@ -363,7 +241,12 @@ void setup() {
     strip2.clear();
     strip2.show();
   }
-  showStartupBatteryLevel();
+  uint8_t percent = 0;
+  if (energy.getCachedBatteryLevel(percent, millis())) {
+    light.showStartupBatteryLevel(percent);
+  } else {
+    LOG_PRINTLN("[BATTERY] Startup indication skipped; battery level unavailable");
+  }
 #else
   strip.begin();
   strip.clear();
@@ -378,37 +261,29 @@ void setup() {
     LOG_PRINTLN("Motion sensor initialization failed.");
     while (true) delay(1000);
   }
-  for (size_t i = 0; i < ACTIVE_LED_COUNT; ++i) {
-    if (!light.setPosition(i, ACTIVE_LED_POSITIONS[i])) {
-      LOG_PRINTLN("LED position configuration failed.");
-      while (true) delay(1000);
-    }
+#ifdef VISIOBALL_BMI270
+  const bool connectionAllowsLight = bleLinkState() != BleLinkState::Disconnected;
+#else
+  const bool connectionAllowsLight = true;
+#endif
+  if (!light.begin(ACTIVE_LED_POSITIONS, connectionAllowsLight)) {
+    LOG_PRINTLN("LED position configuration failed.");
+    while (true) delay(1000);
   }
-  light.setEffect(horizontalSplit);
-  applyLightSettings();
   LOG_PRINTLN("Light effect: HorizontalSplit.");
 
 #ifdef VISIOBALL_BMI270
   sound.setEnabled(false);
-  if (!initializeAudio()) {
+  if (!sound.begin()) {
     LOG_PRINTLN("[SYSTEM] Fatal startup error; tasks were not started");
     while (true) delay(1000);
   }
-  bleInit("Visioball", deviceStatus());
-  CommunicationProtocol::AudioMode modes[CommunicationProtocol::MAX_AUDIO_MODES];
-  const int modeCount = sound.getEffectCount();
-  if (modeCount > static_cast<int>(CommunicationProtocol::MAX_AUDIO_MODES)) {
-    LOG_PRINTLN("[SYSTEM] Too many audio modes for BLE catalog");
-    while (true) delay(1000);
-  }
-  for (int i = 0; i < modeCount; ++i) {
-    const SoundEffectType type = sound.getEffectType(i);
-    modes[i] = {static_cast<uint8_t>(i), sound.getEffectName(i),
-                type == SoundEffectType::SoundFont ? "sf2" :
-                type == SoundEffectType::WavDSP ? "wav" : "synth"};
-  }
-  if (!publishAudioCatalog(modes, modeCount)) {
-    LOG_PRINTLN("[SYSTEM] Cannot publish audio catalog; tasks were not started");
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  const bool bleStarted = bleController.begin(true, digitalRead(Config::Pins::CHARGING_DETECT) == HIGH);
+#else
+  const bool bleStarted = bleController.begin(false, false);
+#endif
+  if (!bleStarted) {
     while (true) delay(1000);
   }
   pinMode(Config::Pins::BMI270_INT1, INPUT_PULLDOWN);

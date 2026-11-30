@@ -1,5 +1,8 @@
 #include "ble.h"
 #include "../SerialLogging.h"
+#include "../actuators/light/Light.h"
+#include "../actuators/sound/Sound.h"
+#include "../energy/Energy.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -76,6 +79,72 @@ bool IsPlayingBLE() {
 
 float GetReceivedVolume() {
     return receivedVolume;
+}
+
+bool BleController::begin(bool chargingAvailable, bool charging) {
+    bleInit("Visioball", deviceStatus(chargingAvailable, charging));
+    CommunicationProtocol::AudioMode modes[CommunicationProtocol::MAX_AUDIO_MODES];
+    const int count = sound_.getEffectCount();
+    if (count > static_cast<int>(CommunicationProtocol::MAX_AUDIO_MODES)) {
+        LOG_PRINTLN("[SYSTEM] Too many audio modes for BLE catalog");
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        const SoundEffectType type = sound_.getEffectType(i);
+        modes[i] = {static_cast<uint8_t>(i), sound_.getEffectName(i),
+                    type == SoundEffectType::SoundFont ? "sf2" :
+                    type == SoundEffectType::WavDSP ? "wav" : "synth"};
+    }
+    if (!publishAudioCatalog(modes, count)) {
+        LOG_PRINTLN("[SYSTEM] Cannot publish audio catalog; tasks were not started");
+        return false;
+    }
+    return true;
+}
+
+void BleController::applyConfiguration() {
+    ConfigurationUpdate update;
+    while (receiveConfiguration(update)) {
+        if (update.hasAudioMode && !sound_.selectEffectIndex(update.audioModeIndex)) {
+            LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", update.audioModeIndex);
+        }
+        if (update.hasVolume) sound_.setMasterVolume(update.volume);
+        LightSettings settings = light_.settings();
+        if (update.hasLightStatus) settings.enabled = update.light.enabled;
+        if (update.hasLightIntensity) settings.intensity = update.light.intensity;
+        if (update.hasLightColor) {
+            settings.red = update.light.red;
+            settings.green = update.light.green;
+            settings.blue = update.light.blue;
+        }
+        if (update.hasLightStatus || update.hasLightIntensity || update.hasLightColor) {
+            light_.setSettings(settings);
+            light_.applySettings(bleLinkState() != BleLinkState::Disconnected);
+        }
+    }
+}
+
+void BleController::updateConnection(uint32_t now) {
+    const BleLinkState link = bleLinkState();
+    if (energy_.updateBleConnection(link == BleLinkState::Connected,
+                                    link == BleLinkState::Lost, now)) {
+        light_.applySettings(link != BleLinkState::Disconnected);
+    }
+}
+
+CommunicationProtocol::DeviceStatus BleController::deviceStatus(bool chargingAvailable, bool charging) {
+    CommunicationProtocol::DeviceStatus status;
+    status.lightEnabled = light_.settings().enabled;
+    status.lightIntensity = light_.settings().intensity;
+    status.audioPlaying = IsPlayingBLE();
+    status.audioVolume = static_cast<uint8_t>(std::round(sound_.getMasterVolume()));
+    status.batteryAvailable = energy_.getCachedBatteryLevel(status.batteryLevel, millis());
+    status.chargingAvailable = chargingAvailable;
+    status.charging = chargingAvailable && charging;
+    const int selectedMode = sound_.getEffectIndex();
+    status.audioModeIndex = selectedMode >= 0 ? static_cast<uint8_t>(selectedMode)
+                                            : CommunicationProtocol::NO_AUDIO_MODE;
+    return status;
 }
 
 bool receiveConfiguration(ConfigurationUpdate& update) {

@@ -10,12 +10,6 @@ public:
         : sound(sound), sensor(sensor), hardwareIsrCounter(isrCounter) {}
     void printStartupBanner(int resetReason);
     void printTaskStarted(const char* taskName, int core, int priority);
-    void printFileSystemMountFailed();
-    void printFileSystemFailure();
-    void printFileSystemReady(size_t usedBytes, size_t totalBytes);
-    void printMissingAudioTrack(const char* path);
-    void printAudioInitializationFailed();
-    void printSoundFontStatus(int count);
 
     void update();
     void handleSerialCommands();

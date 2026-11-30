@@ -28,3 +28,23 @@ void SendCharging(bool charging);
 
 bool IsPlayingBLE();
 float GetReceivedVolume();
+
+class Sound;
+class Light;
+class Energy;
+
+class BleController {
+public:
+    BleController(Sound& sound, Light& light, Energy& energy)
+        : sound_(sound), light_(light), energy_(energy) {}
+
+    bool begin(bool chargingAvailable, bool charging);
+    void applyConfiguration();
+    void updateConnection(uint32_t now);
+    CommunicationProtocol::DeviceStatus deviceStatus(bool chargingAvailable, bool charging);
+
+private:
+    Sound& sound_;
+    Light& light_;
+    Energy& energy_;
+};

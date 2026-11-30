@@ -57,6 +57,7 @@ public:
     Sound(const Sound&) = delete;
     Sound& operator=(const Sound&) = delete;
 
+    bool begin();
     bool init(const char* wavPath, int blockSize = Config::Sound::DEFAULT_BLOCK_SIZE);
     int scanSoundFonts();
     bool initializeStatusSounds();

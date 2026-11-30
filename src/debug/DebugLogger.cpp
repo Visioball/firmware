@@ -141,35 +141,6 @@ void DebugLogger::printTaskStarted(const char* taskName, int core, int priority)
     LOG_PRINTF("[%s] running on Core %d (Priority %d)\n", taskName, core, priority);
 }
 
-void DebugLogger::printFileSystemMountFailed() {
-    LOG_PRINTLN("[SYSTEM] LittleFS mount failed, formatting...");
-}
-
-void DebugLogger::printFileSystemFailure() {
-    LOG_PRINTLN("[SYSTEM] FATAL: LittleFS unavailable!");
-}
-
-void DebugLogger::printFileSystemReady(size_t usedBytes, size_t totalBytes) {
-    LOG_PRINTF("[SYSTEM] LittleFS mounted: %u KB used / %u KB total\n",
-                  (unsigned)(usedBytes / 1024), (unsigned)(totalBytes / 1024));
-}
-
-void DebugLogger::printMissingAudioTrack(const char* path) {
-    LOG_PRINTF("[SYSTEM] WARNING: %s not found! Run 'pio run -t uploadfs'\n", path);
-}
-
-void DebugLogger::printAudioInitializationFailed() {
-    LOG_PRINTLN("[SYSTEM] FATAL: Audio Engine initialization failed!");
-}
-
-void DebugLogger::printSoundFontStatus(int count) {
-    if (count > 0) {
-        LOG_PRINTLN("[SYSTEM] SoundFonts ready; select via BLE or serial keys 1..9.");
-    } else {
-        LOG_PRINTLN("[SYSTEM] WARNING: No SoundFont (.sf2) files found on LittleFS!");
-    }
-}
-
 void DebugLogger::printVolumeChanged(float volumePercent) {
     LOG_PRINTF("\n[AUDIO] Volume changed -> %.0f%%\n", volumePercent);
 }

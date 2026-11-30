@@ -359,9 +359,15 @@ The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
   and `Bmi270Sensor` (XIAO and DevKit v1.1).
 - `src/configuration/`, `src/connections/`, `src/debug/`: BLE JSON
   configuration, BLE transport and diagnostic logging (BMI270 builds).
+  `BleController` in the existing `ble.h`/`ble.cpp` applies received settings,
+  builds device status and publishes the audio catalog.
+- `Light` owns configured light settings, the normal/status effect selection
+  and startup battery indication. `Sound::begin()` owns filesystem/audio
+  initialization, soundfont scanning and status-sound startup.
 - `src/main.cpp`: initializes the board-specific hardware and connects a
   shared `Orientation` to `Motion` and `Spatial`, and `Motion`, `Light`,
-  and the sound actuator to `Ball`.
+  and the sound actuator to `Ball`. It retains startup order, interrupt/task
+  wiring and the runtime coordination of the existing classes.
 - `test/architecture/`: hardware-independent C++ checks with fake
   output, sensor and sound actuator.
 

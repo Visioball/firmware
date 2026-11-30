@@ -20,6 +20,37 @@ Sound::~Sound() {
     if (effectMutex) vSemaphoreDelete(effectMutex);
 }
 
+bool Sound::begin() {
+    if (!LittleFS.begin(false)) {
+        LOG_PRINTLN("[SYSTEM] LittleFS mount failed, formatting...");
+        if (!LittleFS.begin(true)) {
+            LOG_PRINTLN("[SYSTEM] FATAL: LittleFS unavailable!");
+            return false;
+        }
+    }
+    LOG_PRINTF("[SYSTEM] LittleFS mounted: %u KB used / %u KB total\n",
+               static_cast<unsigned int>(LittleFS.usedBytes() / 1024),
+               static_cast<unsigned int>(LittleFS.totalBytes() / 1024));
+    constexpr char TRACK[] = "/Hedwigs Theme.wav";
+    if (!LittleFS.exists(TRACK)) {
+        LOG_PRINTF("[SYSTEM] WARNING: %s not found! Run 'pio run -t uploadfs'\n", TRACK);
+    }
+    if (!init(TRACK)) {
+        LOG_PRINTLN("[SYSTEM] FATAL: Audio Engine initialization failed!");
+        return false;
+    }
+    if (scanSoundFonts() > 0) {
+        LOG_PRINTLN("[SYSTEM] SoundFonts ready; select via BLE or serial keys 1..9.");
+    } else {
+        LOG_PRINTLN("[SYSTEM] WARNING: No SoundFont (.sf2) files found on LittleFS!");
+    }
+    if (!initializeStatusSounds()) {
+        LOG_PRINTLN("[SYSTEM] Continuing without status sounds; check LittleFS audio files");
+    }
+    setEffectType(SoundEffectType::Synth);
+    return true;
+}
+
 bool Sound::init(const char* wavPath, int blockSize) {
     currentBlockSize = blockSize == 256 ? 256 : 128;
     effectMutex = xSemaphoreCreateMutex();
