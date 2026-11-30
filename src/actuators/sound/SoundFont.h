@@ -198,6 +198,7 @@ public:
         return zoneCount > 0;
     }
 
+    void setSampleRate(float value) { currentSampleRate = value; }
     void setTempo(float value) { tempo = constrain(value, 0.5f, 20.0f); }
     void setPitch(float value) { pitch = constrain(value, 0.25f, 4.0f); }
     void setMotionLevel(float value) {
@@ -254,6 +255,13 @@ public:
         for (int voice = 0; voice < MAX_VOICES; voice++) {
             if (voices[voice].active) voices[voice].envState = SoundFontVoice::ENV_RELEASE;
         }
+    }
+
+    bool hasActiveVoices() const {
+        for (const auto& voice : voices) {
+            if (voice.active) return true;
+        }
+        return false;
     }
 
     void triggerNote() {

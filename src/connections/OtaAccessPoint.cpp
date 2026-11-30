@@ -19,6 +19,8 @@ bool lastChargerSample = false;
 uint8_t stableSampleCount = 0;
 uint32_t lastChargerSampleAt = 0;
 uint32_t lastStartAttemptAt = 0;
+uint32_t chargerDisconnectAt = 0;
+bool disconnectGraceActive = false;
 
 bool startAccessPoint() {
   WiFi.mode(WIFI_AP);
@@ -66,6 +68,7 @@ void begin() {
   lastChargerSample = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
   stableSampleCount = 1;
   lastChargerSampleAt = millis();
+  disconnectGraceActive = false;
 }
 
 void update() {
@@ -85,12 +88,23 @@ void update() {
     }
   }
 
-  if (stableChargerPresent && !accessPointActive &&
-      static_cast<uint32_t>(now - lastStartAttemptAt) >= Config::Ota::RETRY_INTERVAL_MS) {
-    lastStartAttemptAt = now;
-    startAccessPoint();
-  } else if (!stableChargerPresent && accessPointActive) {
-    stopAccessPoint();
+  if (stableChargerPresent) {
+    disconnectGraceActive = false;
+    if (!accessPointActive &&
+        static_cast<uint32_t>(now - lastStartAttemptAt) >= Config::Ota::RETRY_INTERVAL_MS) {
+      lastStartAttemptAt = now;
+      startAccessPoint();
+    }
+  } else if (accessPointActive) {
+    if (!disconnectGraceActive) {
+      chargerDisconnectAt = now;
+      disconnectGraceActive = true;
+      LOG_PRINTLN("[OTA] Charger disconnected; keeping access point for 60 seconds");
+    } else if (static_cast<uint32_t>(now - chargerDisconnectAt) >=
+               Config::Ota::DISCONNECT_GRACE_MS) {
+      stopAccessPoint();
+      disconnectGraceActive = false;
+    }
   }
 
   if (accessPointActive) ArduinoOTA.handle();

@@ -58,6 +58,7 @@ namespace Config {
     // Audio Engine & DSP Configuration
     namespace Sound {
         constexpr float DEFAULT_VOLUME  = 1.0f;     // 1% startup volume
+        constexpr float STATUS_VOLUME = 10.0f;      // Independent of playback volume
         constexpr float MAX_VOLUME      = 100.0f;
         constexpr float OUTPUT_GAIN     = 1.9952623f; // +6 dB; 1.0 disables extra gain
         constexpr int   DEFAULT_BLOCK_SIZE = 128;   // 128 or 256 samples
@@ -88,6 +89,9 @@ namespace Config {
         constexpr uint32_t INACTIVITY_MS = 60 * 1000;                  // 1 minute
         constexpr uint32_t LOST_CONNECTION_INACTIVITY_MS = 10 * 60 * 1000; // 10 minutes
         constexpr uint32_t BATTERY_REFRESH_MS = 10 * 1000;           // 10 seconds
+        constexpr uint8_t LOW_BATTERY_PERCENT = 10;
+        constexpr uint8_t LOW_BATTERY_RECOVERY_PERCENT = 15;
+        constexpr uint32_t LOW_BATTERY_WARNING_MS = 10 * 1000;
         constexpr uint32_t INTERRUPT_RETRY_MS = 1000;                 // 1 second
         constexpr uint32_t BATTERY_DIVIDER_TOP_OHMS = 47000;
         constexpr uint32_t BATTERY_DIVIDER_BOTTOM_OHMS = 100000;
@@ -97,5 +101,6 @@ namespace Config {
         constexpr char ACCESS_POINT_SSID[] = "VISIOBALL_OTA";
         constexpr uint32_t CHARGER_DEBOUNCE_MS = 300;
         constexpr uint32_t RETRY_INTERVAL_MS = 5000;
+        constexpr uint32_t DISCONNECT_GRACE_MS = 60 * 1000;
     }
 }

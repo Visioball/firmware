@@ -119,9 +119,35 @@ void applyLightSettings() {
 }
 
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+void showStartupBatteryLevel() {
+  uint8_t percent = 0;
+  if (!energy.getCachedBatteryLevel(percent, millis())) {
+    LOG_PRINTLN("[BATTERY] Startup indication skipped; battery level unavailable");
+    return;
+  }
+  lightOutput.setBrightness(lightSettings.intensity);
+  const uint32_t startedAt = millis();
+  uint32_t elapsed = 0;
+  while (elapsed < ChargingFlow::STARTUP_BATTERY_DURATION_MS) {
+    lightOutput.clear();
+    for (size_t i = 0; i < ACTIVE_LED_COUNT; ++i) {
+      lightOutput.setPixel(i, ChargingFlow::startupBatteryColor(i, percent, elapsed));
+    }
+    lightOutput.show();
+    delay(10);
+    elapsed = millis() - startedAt;
+  }
+  lightOutput.clear();
+  lightOutput.show();
+}
+
 void updateChargingLightEffect() {
   chargingFlow.setFrameTime(millis());
-  if (digitalRead(Config::Pins::CHARGING_DETECT) == HIGH) {
+  const bool charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
+  const bool connected = bleClientConnected();
+  if (charging || !connected) {
+    chargingFlow.setCharging(charging);
+    chargingFlow.setNfcIndicator(!connected);
     light.setEffect(chargingFlow);
     light.setEnabled(true);
     return;
@@ -228,6 +254,9 @@ bool initializeAudio() {
     return false;
   }
   debug.printSoundFontStatus(sound.scanSoundFonts());
+  if (!sound.initializeStatusSounds()) {
+    LOG_PRINTLN("[SYSTEM] Continuing without status sounds; check LittleFS audio files");
+  }
   sound.setEffectType(SoundEffectType::Synth);
   return true;
 }
@@ -256,8 +285,12 @@ void runSystemTask(void*) {
     applyReceivedConfiguration();
     const bool audioEnabled = IsPlayingBLE();
     sound.setEnabled(audioEnabled);
+    const CommunicationProtocol::DeviceStatus status = deviceStatus();
+    sound.updateStatusSounds(status.chargingAvailable && status.charging, bleClientConnected(),
+                             status.batteryAvailable, status.batteryLevel, millis());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-    digitalWrite(Config::Pins::MAX98357_SD, audioEnabled ? HIGH : LOW);
+    digitalWrite(Config::Pins::MAX98357_SD,
+                 audioEnabled || sound.statusSoundActive() ? HIGH : LOW);
 #endif
     const BleLinkState link = bleLinkState();
     if (energy.updateBleConnection(link == BleLinkState::Connected,
@@ -267,7 +300,7 @@ void runSystemTask(void*) {
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
     updateChargingLightEffect();
 #endif
-    publishDeviceStatus(deviceStatus());
+    publishDeviceStatus(status);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
     OtaAccessPoint::update();
 #endif
@@ -330,6 +363,7 @@ void setup() {
     strip2.clear();
     strip2.show();
   }
+  showStartupBatteryLevel();
 #else
   strip.begin();
   strip.clear();

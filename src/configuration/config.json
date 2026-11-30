@@ -10,7 +10,8 @@
       "batteryAdc": 9,
       "batteryDivider": { "topOhms": 47000, "bottomOhms": 100000 },
       "chargingDetect": 8,
-      "otaAccessPoint": "VISIOBALL_OTA"
+      "otaAccessPoint": "VISIOBALL_OTA",
+      "otaDisconnectGraceMs": 60000
     },
     "seeed_xiao_esp32s3": {
       "ledData": 6,

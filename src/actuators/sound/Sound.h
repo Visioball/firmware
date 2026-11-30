@@ -6,6 +6,7 @@
 #include <atomic>
 #include "Synth.h"
 #include "SoundFont.h"
+#include "StatusSounds.h"
 #include "WavDSP.h"
 #include "Beep.h"
 #include "interfaces/ISoundOutput.h"
@@ -58,6 +59,10 @@ public:
 
     bool init(const char* wavPath, int blockSize = Config::Sound::DEFAULT_BLOCK_SIZE);
     int scanSoundFonts();
+    bool initializeStatusSounds();
+    void updateStatusSounds(bool charging, bool connected, bool batteryAvailable,
+                            uint8_t batteryPercent, uint32_t now);
+    bool statusSoundActive() const { return statusSoundBusy.load(); }
     int getSoundFontCount() const;
     const char* getSoundFontName(int index) const;
     bool selectSoundFontIndex(int index);
@@ -99,6 +104,11 @@ private:
 
     WavDSP wavDsp;
     SoundFont soundFont;
+    SoundFont statusSoundFont;
+    StatusSoundEvents statusSoundEvents;
+    StatusSoundSequence statusSoundSequence;
+    bool statusSoundLoaded = false;
+    std::atomic<bool> statusSoundBusy{false};
     Synth synth;
     Beep beep;
     ISoundEffect* activeEffect = &synth;

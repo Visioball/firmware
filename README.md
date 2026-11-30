@@ -87,7 +87,8 @@ The DevKit starts the `VISIOBALL_OTA` Wi-Fi access point while GPIO 8 detects
 charger input. Connect the PC to that network, then upload firmware with
 `pio run -e esp32-s3-devkitc1-n32r16-ota -t upload`. Upload the LittleFS image
 with `pio run -e esp32-s3-devkitc1-n32r16-ota -t uploadfsota`. The access point
-uses `192.168.4.1` and stops when charger input is removed.
+uses `192.168.4.1` and remains available for 60 seconds after charger input
+is removed.
 
 The first install of the new partition table must be done over USB. The
 partition table provides two OTA firmware slots; startup verification enables
@@ -257,19 +258,32 @@ from the catalog (0-24). The audio engine loads the selected file and updates
 status byte 5 only after success. On load failure it logs the error and reports
 `255`; invalid indices are rejected without changing the existing selection.
 The app waits up to 15 seconds for the selected index before sending `PLAY`.
-Selection itself does not unmute audio. `PAUSE` mutes it; `VOL:0` through
+Selection itself does not unmute audio. `PAUSE` mutes playback; `VOL:0` through
 `VOL:100` change master volume. The catalog transfers metadata, not audio.
 `PING` is a no-op used for a BLE write-with-response connectivity check; its
 GATT response confirms the write, not a separate firmware-level response or
 the ball's location. The radar starts and stops checks as it opens and closes.
 `PING_STOP` is accepted for compatibility and has no effect on the ball.
 While a file is being loaded, the audio task streams silence. Only one
-file-backed effect is kept in memory at a time; switching WAV tracks restarts
+file-backed playback effect is kept in memory at a time, plus a dedicated
+Xylophone SF2 for status sounds; switching WAV tracks restarts
 the new track at its beginning, using the existing output sample rate.
 If a WAV allocation fails, the serial log reports the required size, total
 free PSRAM and largest contiguous PSRAM block. A large file needs a contiguous
 block and at least 256 KB of PSRAM to remain free; free memory can be
 fragmented even when its total is sufficient.
+
+Status sounds use `/Xylophone.sf2` at a fixed 10% volume, independently of
+playback volume and `PLAY`/`PAUSE`. Startup plays a rising welcome melody.
+Connecting/disconnecting the charger plays a rising/falling three-note phrase;
+Bluetooth connection/disconnection uses a distinct rising/falling two-note
+phrase. Charger changes are debounced for 300 ms. Simultaneous events are
+queued, and playback is temporarily softened while a status sound plays.
+At 10% battery or lower (approximately 3.50 V), a short, lower three-note
+warning repeats every 10 seconds. It stops while charging or when battery
+readings are unavailable, and clears above 15%. A charger already connected
+at startup does not produce an extra connection sound. Missing status SF2
+data is logged and disables only the status sounds.
 
 The app reads the catalog on native BLE and Web Bluetooth, and supports status
 v1 for older devices, but file selection requires this catalog and status v2.
@@ -282,9 +296,17 @@ is estimated from the single-cell battery voltage on GPIO 9 (D9) using the
 47 kΩ/100 kΩ divider. The estimate uses a typical Li-ion voltage curve and is
 approximate, especially under load. GPIO 8 reports whether HW-373 VIN is
 present through its 470 kΩ/470 kΩ divider; this detects input power, not
-whether charging current is flowing. The XIAO build does not report battery
-or charging status. Existing JSON configuration and legacy battery commands
-remain unchanged.
+whether charging current is flowing. At startup, the charging-path LEDs
+(1-3, 7-9 and 19-24) smoothly fade in and out once over 500 ms to show battery
+level: red when empty, yellow at 50%, green when full, with intermediate
+colors in between. Normal startup then continues. Unavailable battery
+readings skip this indication and log a warning.
+While BLE is disconnected, LEDs 64-72
+smoothly breathe light blue to mark the NFC scan location. During
+charging, a smooth green glow moves along LEDs 3-to-1, 7-to-9, 19-to-21 and
+24-to-22; when BLE is disconnected the blue NFC indicator remains visible. The XIAO
+build does not report battery or charging status. Existing JSON configuration
+and legacy battery commands remain unchanged.
 
 The XIAO build addresses 72 LEDs as one string. Its position array contains
 Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:

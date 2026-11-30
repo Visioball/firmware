@@ -49,6 +49,40 @@ bool Sound::init(const char* wavPath, int blockSize) {
 }
 
 int Sound::scanSoundFonts() { return soundFont.scanFiles(); }
+
+bool Sound::initializeStatusSounds() {
+    xSemaphoreTake(effectMutex, portMAX_DELAY);
+    statusSoundLoaded = statusSoundFont.load("/Xylophone.sf2");
+    if (statusSoundLoaded) {
+        statusSoundFont.setSampleRate(stats.sampleRate);
+        statusSoundSequence.enqueue(StatusSound::Startup);
+        statusSoundBusy = true;
+    } else {
+        LOG_PRINTLN("[SOUND] Cannot load /Xylophone.sf2; status sounds unavailable");
+    }
+    xSemaphoreGive(effectMutex);
+    return statusSoundLoaded;
+}
+
+void Sound::updateStatusSounds(bool charging, bool connected, bool batteryAvailable,
+                              uint8_t batteryPercent, uint32_t now) {
+    if (!statusSoundLoaded) return;
+    xSemaphoreTake(effectMutex, portMAX_DELAY);
+    const uint8_t events = statusSoundEvents.update(
+        charging, connected, batteryAvailable, batteryPercent, now);
+    if (!statusSoundEvents.warningEnabled()) statusSoundSequence.cancelLowBattery();
+    for (StatusSound event : {StatusSound::ChargerConnected, StatusSound::ChargerDisconnected,
+                             StatusSound::BluetoothConnected, StatusSound::BluetoothDisconnected,
+                             StatusSound::LowBattery}) {
+        if ((events & statusSoundFlag(event)) && !statusSoundSequence.enqueue(event)) {
+            LOG_PRINTF("[SOUND] Status sound queue full; event %u rejected\n",
+                       static_cast<unsigned int>(event));
+        }
+    }
+    statusSoundBusy = statusSoundSequence.busy() || statusSoundFont.hasActiveVoices();
+    xSemaphoreGive(effectMutex);
+}
+
 int Sound::getSoundFontCount() const { return soundFont.count(); }
 const char* Sound::getSoundFontName(int index) const { return soundFont.name(index); }
 
@@ -274,7 +308,15 @@ bool Sound::renderAudioBlock(float* output, int count, int64_t& measurementStart
         measurementGeneration = pendingMeasurementGeneration;
         pendingMeasurementStartUs = 0;
         if (measurementStartUs) measurementRenderStartUs = esp_timer_get_time();
-        activeEffect->render(output, count, stats.sampleRate, masterVolume);
+        const float playbackVolume = masterVolume.load() * (statusSoundBusy ? 0.25f : 1.0f);
+        activeEffect->render(output, count, stats.sampleRate, playbackVolume);
+    }
+    if (statusSoundLoaded && statusSoundBusy) {
+        const StatusSoundSequence::Step step = statusSoundSequence.update(millis());
+        if (step.release) statusSoundFont.allNotesOff();
+        if (step.midi >= 0) statusSoundFont.noteOn(step.midi, 0.65f);
+        statusSoundFont.render(output, count, stats.sampleRate, Config::Sound::STATUS_VOLUME / 100.0f);
+        statusSoundBusy = statusSoundSequence.busy() || statusSoundFont.hasActiveVoices();
     }
     xSemaphoreGive(effectMutex);
     return true;

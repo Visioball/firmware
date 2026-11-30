@@ -12,6 +12,8 @@
 #include "actuators/light/effects/HorizontalSplit.h"
 #include "actuators/light/effects/SingleLED.h"
 #include "actuators/light/effects/Solid.h"
+#include "actuators/light/effects/ChargingFlow.h"
+#include "actuators/sound/StatusSounds.h"
 #include "energy/Energy.h"
 #include "connections/CommunicationProtocol.h"
 #include "interfaces/IActuator.h"
@@ -174,7 +176,129 @@ void testRollingSpeed() {
   assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.75f * 3.14159265f) < 0.001f);
 }
 
+void testStartupBatteryIndicator() {
+  constexpr size_t CHARGING_LEDS[] = {0, 1, 2, 6, 7, 8, 18, 19, 20, 21, 22, 23};
+  for (size_t id = 0; id < 72; ++id) {
+    bool chargingLed = false;
+    for (size_t expected : CHARGING_LEDS) chargingLed |= id == expected;
+    const Color full = ChargingFlow::startupBatteryColor(id, 100, 250);
+    assert(full.red == 0 && full.green == (chargingLed ? 255 : 0));
+    assert(full.blue == 0 && full.white == 0);
+    const Color empty = ChargingFlow::startupBatteryColor(id, 0, 250);
+    assert(empty.red == (chargingLed ? 255 : 0) && empty.green == 0);
+  }
+  const Color half = ChargingFlow::startupBatteryColor(0, 50, 250);
+  assert(half.red == 255 && half.green == 255);
+  assert(ChargingFlow::startupBatteryColor(0, 25, 250).green == 128);
+  assert(ChargingFlow::startupBatteryColor(0, 75, 250).red == 128);
+  uint8_t previous = 0;
+  for (uint32_t elapsed = 0; elapsed <= 250; elapsed += 10) {
+    const Color color = ChargingFlow::startupBatteryColor(0, 100, elapsed);
+    assert(color.green >= previous && color.green - previous <= 17);
+    assert(color.green == ChargingFlow::startupBatteryColor(0, 100, 500 - elapsed).green);
+    previous = color.green;
+  }
+  assert(ChargingFlow::startupBatteryColor(0, 100, 0).green == 0);
+  assert(ChargingFlow::startupBatteryColor(0, 100, 500).green == 0);
+}
+
+void testStatusSoundEvents() {
+  StatusSoundEvents events;
+  assert(events.update(false, false, true, 80, 0) == 0);
+  assert(events.update(true, true, true, 80, 100) ==
+         statusSoundFlag(StatusSound::BluetoothConnected));
+  assert(events.update(false, true, true, 80, 200) == 0);
+  assert(events.update(true, true, true, 80, 250) == 0);
+  assert(events.update(true, true, true, 80, 549) == 0);
+  assert(events.update(true, false, true, 80, 550) ==
+         (statusSoundFlag(StatusSound::ChargerConnected) |
+          statusSoundFlag(StatusSound::BluetoothDisconnected)));
+  assert(events.update(true, false, true, 80, 900) == 0);
+  assert(events.update(false, false, true, 80, 1000) == 0);
+  assert(events.update(false, false, true, 80, 1299) == 0);
+  assert(events.update(false, false, true, 80, 1300) ==
+         statusSoundFlag(StatusSound::ChargerDisconnected));
+
+  StatusSoundEvents bootOnCharger;
+  assert(bootOnCharger.update(true, false, true, 5, 0) == 0);
+  assert(bootOnCharger.update(true, false, true, 5, 10000) == 0);
+  assert(!bootOnCharger.warningEnabled());
+
+  StatusSoundEvents battery;
+  const uint8_t warning = statusSoundFlag(StatusSound::LowBattery);
+  assert(battery.update(false, false, false, 0, 0) == 0);
+  assert(battery.update(false, false, true, 11, 100) == 0);
+  assert(battery.update(false, false, true, 10, 200) == warning);
+  assert(battery.update(false, false, true, 10, 10199) == 0);
+  assert(battery.update(false, false, true, 10, 10200) == warning);
+  assert(battery.update(false, false, true, 15, 20200) == warning);
+  assert(battery.update(false, false, true, 16, 30200) == 0);
+  assert(!battery.warningEnabled());
+  assert(battery.update(false, false, true, 11, 40200) == 0);
+  assert(battery.update(false, false, true, 9, 50200) == warning);
+  assert(battery.update(true, false, true, 9, 50201) == 0);
+  assert(!battery.warningEnabled());
+  assert(battery.update(true, false, true, 9, 50501) ==
+         statusSoundFlag(StatusSound::ChargerConnected));
+  assert(battery.update(false, false, true, 9, 51000) == 0);
+  assert(battery.update(false, false, true, 9, 51300) ==
+         (statusSoundFlag(StatusSound::ChargerDisconnected) | warning));
+  assert(battery.update(false, false, false, 0, 61300) == 0);
+  assert(!battery.warningEnabled());
+
+  StatusSoundEvents rollover;
+  assert(rollover.update(false, false, true, 5, UINT32_MAX - 1000) == warning);
+  assert(rollover.update(false, false, true, 5, 8998) == 0);
+  assert(rollover.update(false, false, true, 5, 8999) == warning);
+}
+
+void testStatusSoundSequence() {
+  StatusSoundSequence sequence;
+  assert(sequence.enqueue(StatusSound::Startup));
+  assert(sequence.enqueue(StatusSound::BluetoothConnected));
+  assert(sequence.busy());
+  assert(sequence.update(0).midi == 72);
+  assert(sequence.update(89).midi == -1);
+  assert(sequence.update(90).release);
+  assert(sequence.update(140).midi == 76);
+  assert(sequence.update(280).midi == 79);
+  assert(sequence.update(420).midi == 84);
+  assert(sequence.update(680).release);
+  assert(sequence.update(979).midi == -1);
+  assert(sequence.busy());
+  sequence.update(980);
+  assert(sequence.busy());
+  assert(sequence.update(981).midi == 74);
+  assert(sequence.update(1111).midi == 81);
+  sequence.update(1671);
+  assert(!sequence.busy());
+
+  assert(sequence.enqueue(StatusSound::LowBattery));
+  assert(sequence.update(2000).midi == 67);
+  assert(sequence.enqueue(StatusSound::LowBattery));
+  assert(sequence.enqueue(StatusSound::ChargerConnected));
+  sequence.cancelLowBattery();
+  const auto next = sequence.update(2010);
+  assert(next.release && next.midi == 72);
+  sequence.update(2750);
+  assert(!sequence.busy());
+
+  StatusSoundSequence full;
+  for (int i = 0; i < 8; ++i) assert(full.enqueue(StatusSound::BluetoothConnected));
+  assert(!full.enqueue(StatusSound::ChargerConnected));
+
+  StatusSoundSequence rollover;
+  assert(rollover.enqueue(StatusSound::BluetoothDisconnected));
+  assert(rollover.update(UINT32_MAX - 99).midi == 81);
+  assert(rollover.update(70).midi == 74);
+  rollover.update(630);
+  assert(!rollover.busy());
+}
+
 int main() {
+  testStartupBatteryIndicator();
+  testStatusSoundEvents();
+  testStatusSoundSequence();
   testLEDOutput();
   testRollingSpeed();
   CommunicationProtocol::DeviceStatus status;
