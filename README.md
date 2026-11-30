@@ -90,11 +90,11 @@ with `pio run -e esp32-s3-devkitc1-n32r16-ota -t uploadfsota`. The access point
 uses `192.168.4.1` and stops when charger input is removed.
 
 The first install of the new partition table must be done over USB. The
-partition table preserves the factory image and adds two OTA firmware slots;
-startup verification enables rollback if a new firmware image fails to boot.
-Filesystem images are written in place and do not have rollback, so do not
-disconnect power during a filesystem upload. The temporary access point has
-no Wi-Fi password and is only enabled while charger input is detected.
+partition table provides two OTA firmware slots; startup verification enables
+rollback if a new firmware image fails to boot. Filesystem images are written
+in place and do not have rollback, so do not disconnect power during a
+filesystem upload. The temporary access point has no Wi-Fi password and is
+only enabled while charger input is detected.
 
 The MPU9250 DevKit uses the 18-position test mapping; the XIAO and BMI270
 DevKit v1.1 use the 72-position Fusion mapping below. All builds continuously
