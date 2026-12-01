@@ -301,12 +301,12 @@ whether charging current is flowing. At startup, the charging-path LEDs
 level: red when empty, yellow at 50%, green when full, with intermediate
 colors in between. Normal startup then continues. Unavailable battery
 readings skip this indication and log a warning.
-While BLE is disconnected, LEDs 64-72
-smoothly breathe light blue to mark the NFC scan location. During
-charging, a smooth green glow moves along LEDs 3-to-1, 7-to-9, 19-to-21 and
-24-to-22; when BLE is disconnected the blue NFC indicator remains visible. The XIAO
-build does not report battery or charging status. Existing JSON configuration
-and legacy battery commands remain unchanged.
+While BLE is disconnected, the blue NFC indicator repeatedly moves along
+zero-based LED indices 12-to-14, 17-to-15, 39-to-41 and 44-to-42. During
+charging, a green glow continuously cycles in parallel along the one-based
+LEDs 3-to-1, 7-to-9, 19-to-21 and 24-to-22; both effects remain visible while
+charging and BLE is disconnected. The XIAO build does not report battery or charging status.
+Existing JSON configuration and legacy battery commands remain unchanged.
 
 The XIAO build addresses 72 LEDs as one string. Its position array contains
 Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:

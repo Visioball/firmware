@@ -200,14 +200,14 @@ void testLightStatusLifecycle() {
 
   light.updateStatus(false, false, 500);
   assert(light.isEnabled() && light.update());
-  assert(output.pixels[63].blue > 0 && output.pixels[71].blue > 0);
-  assert(output.pixels[62].blue == 0 && output.pixels[1].green == 0);
+  assert(output.pixels[12].blue > 0 && output.pixels[17].blue > 0);
+  assert(output.pixels[63].blue == 0 && output.pixels[1].green == 0);
   light.updateStatus(true, false, 500);
   assert(light.update());
-  assert(output.pixels[1].green > 0 && output.pixels[71].blue > 0);
+  assert(output.pixels[1].green > 0 && output.pixels[12].blue > 0);
   light.updateStatus(true, true, 500);
   assert(light.update());
-  assert(output.pixels[1].green > 0 && output.pixels[71].blue == 0);
+  assert(output.pixels[1].green > 0 && output.pixels[12].blue == 0);
   light.applySettings(true);
   light.updateStatus(false, true, 600);
   assert(!light.isEnabled() && light.update());
@@ -232,6 +232,62 @@ void testLightStatusLifecycle() {
   for (const Color &pixel : output.pixels) {
     assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
   }
+
+  constexpr size_t BLE_PATHS[][3] = {
+      {12, 13, 14}, {17, 16, 15}, {39, 40, 41}, {44, 43, 42},
+  };
+  constexpr size_t CHARGE_PATHS[][3] = {
+      {2, 1, 0}, {6, 7, 8}, {18, 19, 20}, {23, 22, 21},
+  };
+  const uint32_t bleTimes[] = {500, 1000, 1500};
+  for (size_t step = 0; step < 3; ++step) {
+    light.updateStatus(false, false, bleTimes[step]);
+    assert(light.update());
+    for (const auto &path : BLE_PATHS) {
+      assert(output.pixels[path[step]].blue > output.pixels[path[(step + 1) % 3]].blue);
+      assert(output.pixels[path[step]].blue > output.pixels[path[(step + 2) % 3]].blue);
+    }
+    for (size_t id = 0; id < output.pixels.size(); ++id) {
+      bool inPath = false;
+      for (const auto &path : BLE_PATHS) {
+        for (size_t pathLed : path) inPath |= id == pathLed;
+      }
+      if (!inPath) assert(output.pixels[id].blue == 0);
+      assert(output.pixels[id].red == 0 && output.pixels[id].green == 0);
+    }
+  }
+  light.updateStatus(false, false, 0);
+  assert(light.update());
+  for (const Color &pixel : output.pixels) assert(pixel.blue == 0);
+  for (uint32_t time = 0; time < 2000; time += 10) {
+    light.updateStatus(false, false, time);
+    assert(light.update());
+    for (size_t step = 0; step < 3; ++step) {
+      for (const auto &path : BLE_PATHS) {
+        assert(output.pixels[path[step]].blue == output.pixels[BLE_PATHS[0][step]].blue);
+      }
+    }
+  }
+
+  for (size_t step = 0; step < 4; ++step) {
+    light.updateStatus(true, true, static_cast<uint32_t>(step * 500));
+    assert(light.update());
+    for (const auto &path : CHARGE_PATHS) {
+      assert(output.pixels[path[step % 3]].green == 255);
+      assert(output.pixels[path[step % 3]].green > output.pixels[path[(step + 1) % 3]].green);
+      assert(output.pixels[path[step % 3]].green > output.pixels[path[(step + 2) % 3]].green);
+    }
+    for (size_t id = 9; id <= 11; ++id) {
+      assert(output.pixels[id].red == 0 && output.pixels[id].green == 0 &&
+             output.pixels[id].blue == 0 && output.pixels[id].white == 0);
+    }
+  }
+  light.updateStatus(true, true, 1499);
+  assert(light.update());
+  const uint8_t beforeWrap = output.pixels[2].green;
+  light.updateStatus(true, true, 1500);
+  assert(light.update());
+  assert(output.pixels[2].green - beforeWrap <= 1);
 }
 
 void testStartupBatteryIndicator() {

@@ -17,7 +17,6 @@ public:
 
 private:
   uint32_t frameTimeMs_ = 0;
-  uint8_t nfcBlue_ = 100;
   bool charging_ = false;
   bool nfcIndicatorEnabled_ = false;
 };
