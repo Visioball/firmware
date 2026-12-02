@@ -5,22 +5,23 @@
 
 #include "Adafruit_NeoPixel.h"
 #include "Ball.h"
-#include "actuators/light/Light.h"
-#include "actuators/light/LED.h"
-#include "actuators/light/LEDOutput.h"
-#include "actuators/light/LEDPositions.h"
-#include "actuators/light/effects/LavaGlow.h"
-#include "actuators/light/effects/HorizontalSplit.h"
-#include "actuators/light/effects/SingleLED.h"
-#include "actuators/light/effects/Solid.h"
-#include "actuators/light/effects/ChargingFlow.h"
-#include "actuators/sound/StatusSounds.h"
-#include "actuators/sound/soundfont/SoundFontMotion.h"
+#include "light/Light.h"
+#include "light/LED.h"
+#include "light/LEDOutput.h"
+#include "light/LEDPositions.h"
+#include "light/effects/LavaGlow.h"
+#include "light/effects/HorizontalSplit.h"
+#include "light/effects/SingleLED.h"
+#include "light/effects/Solid.h"
+#include "light/effects/ChargingFlow.h"
+#include "sound/StatusSounds.h"
+#include "sound/soundfont/SoundFontMotion.h"
 #include "energy/Energy.h"
 #include "connections/CommunicationProtocol.h"
-#include "interfaces/IActuator.h"
+#include "interfaces/ISound.h"
 #include "interfaces/IMotionInterrupt.h"
 #include "interfaces/IMotionSensor.h"
+#include "motion/Motion.h"
 
 class FakeLightOutput : public ILightOutput {
 public:
@@ -43,8 +44,7 @@ public:
   int showCount = 0;
 };
 
-// The firmware sound engine needs ESP32 hardware; Ball only needs IActuator.
-class FakeSoundActuator : public IActuator {
+class FakeSound : public ISound {
 public:
   bool update() override {
     ++updateCount;
@@ -57,6 +57,25 @@ public:
   bool succeeds = true;
 };
 
+class FakeMotion : public IMotion {
+public:
+  bool begin() override { ++beginCount; return true; }
+  bool update() override { ++updateCount; return succeeds; }
+  const MotionState &state() const override { return motionState; }
+
+  MotionState motionState;
+  bool succeeds = true;
+  int beginCount = 0;
+  int updateCount = 0;
+};
+
+class FakeLight : public ILight {
+public:
+  bool update() override { ++updateCount; return succeeds; }
+  bool succeeds = true;
+  int updateCount = 0;
+};
+
 class RecordingLightEffect : public ILightEffect {
 public:
   bool update(LED &, const Spatial &, const MotionState &motion) const override {
@@ -65,6 +84,33 @@ public:
   }
   mutable MotionState observed;
 };
+
+void testBallInterfaces() {
+  FakeMotion motion;
+  FakeLight light;
+  FakeSound sound;
+  Ball ball(motion, light, sound);
+  assert(ball.begin() && motion.beginCount == 1);
+  assert(ball.update());
+  assert(motion.updateCount == 1 && light.updateCount == 1 && sound.updateCount == 1);
+  sound.succeeds = false;
+  assert(!ball.update());
+  assert(light.updateCount == 2 && sound.updateCount == 2);
+  motion.succeeds = false;
+  assert(!ball.update());
+  assert(light.updateCount == 2 && sound.updateCount == 2);
+
+  FakeLightOutput output;
+  Orientation orientation;
+  Spatial spatial(orientation);
+  Light actualLight(output, spatial, motion, 1);
+  RecordingLightEffect effect;
+  motion.motionState.activityLevel = 0.75f;
+  actualLight.setEffect(effect);
+  actualLight.setEnabled(true);
+  assert(actualLight.update());
+  assert(effect.observed.activityLevel == 0.75f);
+}
 
 class FakeMotionSensor : public IMotionSensor {
 public:
@@ -116,6 +162,14 @@ void testLEDOutput() {
   Adafruit_NeoPixel second(36);
   LEDOutput output(first, second, 36);
 
+  first.pixels[0] = 1;
+  second.pixels[0] = 1;
+  output.begin();
+  assert(first.beginCount == 1 && second.beginCount == 1);
+  assert(first.showCount == 1 && second.showCount == 1);
+  assert(first.pixels[0] == 0 && second.pixels[0] == 0);
+  first.showCount = second.showCount = 0;
+
   for (size_t i = 0; i < 72; ++i) {
     const Color color{static_cast<uint8_t>(i + 1), 2, 3, 4};
     output.setPixel(i, color);
@@ -137,6 +191,9 @@ void testLEDOutput() {
 
   Adafruit_NeoPixel single(72);
   LEDOutput singleOutput(single);
+  singleOutput.begin();
+  assert(single.beginCount == 1 && single.showCount == 1);
+  single.showCount = 0;
   singleOutput.setPixel(71, {1, 2, 3, 4});
   assert(single.pixels[71] == single.Color(1, 2, 3, 4));
   singleOutput.show();
@@ -565,6 +622,7 @@ void testStatusSoundSequence() {
 }
 
 int main() {
+  testBallInterfaces();
   testLightStatusLifecycle();
   testStartupBatteryIndicator();
   testStatusSoundEvents();
@@ -693,7 +751,7 @@ int main() {
   Spatial spatial(orientationEstimate);
   FakeLightOutput output;
   Light light(output, spatial, motion, 45);
-  FakeSoundActuator sound;
+  FakeSound sound;
   Ball ball(motion, light, sound);
   Color red;
   red.red = 255;
@@ -719,10 +777,10 @@ int main() {
   assert(!spatial.getWorldPosition(position, world));
   assert(ball.begin());
   assert(ball.update());
-  assert(ball.motion().getAccelerationValue().x == 0.1f);
-  assert(ball.motion().getAccelerationValue().y == 0.2f);
-  assert(ball.motion().getAccelerationValue().z == 0.9f);
-  assert(ball.motion().getGyroscopeValue().x == 1.0f);
+  assert(motion.getAccelerationValue().x == 0.1f);
+  assert(motion.getAccelerationValue().y == 0.2f);
+  assert(motion.getAccelerationValue().z == 0.9f);
+  assert(motion.getGyroscopeValue().x == 1.0f);
   assert(output.showCount == 1);
   output.showCount = 0;
   assert(orientationEstimate.getOrientation(orientation));
@@ -820,7 +878,7 @@ int main() {
   sound.observedOutput = &output;
   assert(ball.updateMotion());
   assert(sound.updateCount == 0 && output.showCount == previousShows);
-  assert(ball.updateActuators());
+  assert(ball.updateOutputs());
   assert(sound.showCountAtUpdate == previousShows);
   assert(output.showCount == previousShows + 1);
   assert(sound.updateCount == 1);

@@ -1,5 +1,5 @@
 #include "Sound.h"
-#include "../../SerialLogging.h"
+#include "debug/SerialLogging.h"
 #include <esp_timer.h>
 #include <cmath>
 #include <cstring>
@@ -203,6 +203,33 @@ void Sound::triggerMotionInterrupt(int64_t timestamp) {
 }
 
 void Sound::updateMotion(const MotionState &motion, uint32_t now, int64_t measurementStartUs) {
+    static bool rollingSpeedUnavailable = false;
+    static bool linearAccelerationUnavailable = false;
+    static bool angularSpeedUnavailable = false;
+    if (!motion.angularSpeedValid) {
+        if (!angularSpeedUnavailable) {
+            LOG_PRINTLN("[MOTION] Angular speed unavailable; synth uses stationary speed.");
+            angularSpeedUnavailable = true;
+        }
+    } else {
+        angularSpeedUnavailable = false;
+    }
+    if (!motion.rollingSpeedValid) {
+        if (!rollingSpeedUnavailable) {
+            LOG_PRINTLN("[MOTION] Rolling speed unavailable; audio uses stationary speed.");
+            rollingSpeedUnavailable = true;
+        }
+    } else {
+        rollingSpeedUnavailable = false;
+    }
+    if (!motion.linearAccelerationValid) {
+        if (!linearAccelerationUnavailable) {
+            LOG_PRINTLN("[MOTION] Linear acceleration unavailable; SF2 uses rolling speed only.");
+            linearAccelerationUnavailable = true;
+        }
+    } else {
+        linearAccelerationUnavailable = false;
+    }
     xSemaphoreTake(effectMutex, portMAX_DELAY);
     wav.update(motion);
     soundFont.update(motion);

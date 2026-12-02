@@ -1,5 +1,5 @@
 #pragma once
-#include "actuators/sound/SoundEffectType.h"
+#include "sound/SoundEffectType.h"
 
 struct MotionState;
 

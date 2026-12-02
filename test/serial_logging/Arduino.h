@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
@@ -11,6 +12,7 @@ public:
 
     void print(const char* value) { output += value; }
     void println(const char* value) { output += value; output += '\n'; }
+    void println() { output += '\n'; }
     void printf(const char* format, ...) {
         char buffer[128];
         va_list args;

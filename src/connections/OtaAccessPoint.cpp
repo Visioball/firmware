@@ -6,7 +6,7 @@
 #include <WiFi.h>
 #include <esp_ota_ops.h>
 
-#include "../SerialLogging.h"
+#include "debug/SerialLogging.h"
 #include "../configuration/config.h"
 
 namespace {

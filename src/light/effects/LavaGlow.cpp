@@ -2,7 +2,7 @@
 
 #include <math.h>
 
-#include "actuators/light/LED.h"
+#include "light/LED.h"
 
 namespace {
 

@@ -1,7 +1,7 @@
 #include "WAV.h"
-#include "../../../SerialLogging.h"
+#include "debug/SerialLogging.h"
 #include <Arduino.h>
-#include "../../../configuration/config.h"
+#include "../../configuration/config.h"
 #include "motion/Motion.h"
 
 int WAV::scanFiles() {

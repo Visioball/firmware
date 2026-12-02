@@ -9,6 +9,7 @@ public:
   explicit LEDOutput(Adafruit_NeoPixel &strip);
   LEDOutput(Adafruit_NeoPixel &firstStrip, Adafruit_NeoPixel &secondStrip,
             size_t secondStripStartIndex);
+  void begin();
   void clear() override;
   void setBrightness(uint8_t brightness) override;
   void setPixel(size_t index, const Color &color) override;

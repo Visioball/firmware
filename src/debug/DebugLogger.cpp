@@ -1,8 +1,38 @@
 #include "DebugLogger.h"
-#include "../SerialLogging.h"
-#include "../actuators/sound/Sound.h"
-#include "../sensors/Bmi270Sensor.h"
+#include "SerialLogging.h"
 #include "../motion/Motion.h"
+#include <cmath>
+
+void DebugLogger::printMotion(const Motion& motion, const Orientation& orientationEstimate) {
+    const Vector3& acceleration = motion.getAccelerationValue();
+    const Vector3& gyroscope = motion.getGyroscopeValue();
+    const float magnitude = sqrtf(acceleration.x * acceleration.x +
+                                  acceleration.y * acceleration.y +
+                                  acceleration.z * acceleration.z);
+    LOG_PRINTF("Accel (g): X % .3f Y % .3f Z % .3f | "
+               "Gyro (deg/s): X % .2f Y % .2f Z % .2f",
+               acceleration.x, acceleration.y, acceleration.z,
+               gyroscope.x, gyroscope.y, gyroscope.z);
+    if (magnitude > 0.0f) {
+        LOG_PRINTF(" | Accel direction: X % .3f Y % .3f Z % .3f",
+                   acceleration.x / magnitude, acceleration.y / magnitude,
+                   acceleration.z / magnitude);
+    } else {
+        LOG_PRINT(" | Accel direction unavailable");
+    }
+    Quaternion orientation;
+    if (orientationEstimate.getOrientation(orientation)) {
+        LOG_PRINTF(" | Orientation (w,x,y,z): %.3f %.3f %.3f %.3f",
+                   orientation.w, orientation.x, orientation.y, orientation.z);
+    } else {
+        LOG_PRINT(" | Orientation unavailable");
+    }
+    LOG_PRINTLN();
+}
+
+#ifdef VISIOBALL_BMI270
+#include "../sound/Sound.h"
+#include "../motion/sensors/Bmi270Sensor.h"
 #include "../connections/ble.h"
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -305,3 +335,4 @@ void DebugLogger::update() {
         lastLogTime = now;
     }
 }
+#endif

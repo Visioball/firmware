@@ -1,6 +1,6 @@
 #include "Bmi270Sensor.h"
-#include "../SerialLogging.h"
-#include "../configuration/config.h"
+#include "debug/SerialLogging.h"
+#include "../../configuration/config.h"
 #include <SPI.h>
 
 namespace {
@@ -72,9 +72,9 @@ bool Bmi270Sensor::update() {
 
     if (bmi.getSensorData() != BMI2_OK) return false;
     currentSample.gyroscope = {
-        (bmi.data.gyroX * DEG_TO_RAD - biasX) * RAD_TO_DEG,
-        (bmi.data.gyroY * DEG_TO_RAD - biasY) * RAD_TO_DEG,
-        (bmi.data.gyroZ * DEG_TO_RAD - biasZ) * RAD_TO_DEG};
+        static_cast<float>((bmi.data.gyroX * DEG_TO_RAD - biasX) * RAD_TO_DEG),
+        static_cast<float>((bmi.data.gyroY * DEG_TO_RAD - biasY) * RAD_TO_DEG),
+        static_cast<float>((bmi.data.gyroZ * DEG_TO_RAD - biasZ) * RAD_TO_DEG)};
     currentSample.acceleration = {bmi.data.accelX, bmi.data.accelY, bmi.data.accelZ};
     currentSample.timestampMs = millis();
     return true;

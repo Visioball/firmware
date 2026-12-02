@@ -3,7 +3,7 @@
 #include <fstream>
 #include <iterator>
 
-#include "actuators/sound/soundfont/SoundFont.h"
+#include "sound/soundfont/SoundFont.h"
 
 int main(int argc, char **argv) {
     assert(argc == 2);

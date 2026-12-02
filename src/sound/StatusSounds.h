@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "../../configuration/config.h"
+#include "../configuration/config.h"
 
 enum class StatusSound : uint8_t {
     Startup,

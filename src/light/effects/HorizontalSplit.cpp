@@ -1,6 +1,6 @@
 #include "HorizontalSplit.h"
 
-#include "actuators/light/LED.h"
+#include "light/LED.h"
 #include "motion/spatial/Spatial.h"
 
 namespace {

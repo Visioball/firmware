@@ -4,9 +4,11 @@
 class Sound;
 class Bmi270Sensor;
 class Motion;
+class Orientation;
 
 class DebugLogger {
 public:
+    static void printMotion(const Motion& motion, const Orientation& orientation);
     DebugLogger(Sound& sound, Bmi270Sensor& sensor, const Motion& motion, volatile uint32_t& isrCounter)
         : sound(sound), sensor(sensor), motion(motion), hardwareIsrCounter(isrCounter) {}
     void printStartupBanner(int resetReason);

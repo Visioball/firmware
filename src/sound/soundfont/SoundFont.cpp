@@ -1,5 +1,5 @@
 #include "SoundFont.h"
-#include "../../../SerialLogging.h"
+#include "debug/SerialLogging.h"
 #include <math.h>
 #include <string.h>
 

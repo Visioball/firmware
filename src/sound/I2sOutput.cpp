@@ -1,6 +1,6 @@
 #include "I2sOutput.h"
-#include "../../SerialLogging.h"
-#include "../../configuration/config.h"
+#include "debug/SerialLogging.h"
+#include "../configuration/config.h"
 
 I2sOutput::~I2sOutput() {
     if (channel) {

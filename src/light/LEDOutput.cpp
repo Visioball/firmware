@@ -8,6 +8,17 @@ LEDOutput::LEDOutput(Adafruit_NeoPixel &firstStrip,
     : strip_(firstStrip), secondStrip_(&secondStrip),
       secondStripStartIndex_(secondStripStartIndex) {}
 
+void LEDOutput::begin() {
+  strip_.begin();
+  strip_.clear();
+  strip_.show();
+  if (secondStrip_) {
+    secondStrip_->begin();
+    secondStrip_->clear();
+    secondStrip_->show();
+  }
+}
+
 void LEDOutput::clear() {
   strip_.clear();
   if (secondStrip_) secondStrip_->clear();

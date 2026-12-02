@@ -1,6 +1,6 @@
 #include <cassert>
 
-#include "sensors/Bmi270Sensor.h"
+#include "motion/sensors/Bmi270Sensor.h"
 
 int main() {
     Bmi270Sensor sensor;

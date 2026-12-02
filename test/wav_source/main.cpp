@@ -2,10 +2,10 @@
 #include <cstdint>
 #include <cstring>
 
-#include "actuators/sound/wav/WavSource.h"
-#include "actuators/sound/dsp/DSP.h"
-#include "actuators/sound/wav/WAV.h"
-#include "actuators/sound/synth/Synth.h"
+#include "sound/wav/WavSource.h"
+#include "sound/dsp/DSP.h"
+#include "sound/wav/WAV.h"
+#include "sound/synth/Synth.h"
 #include "motion/Motion.h"
 
 int main() {

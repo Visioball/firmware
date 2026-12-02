@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 #include "interfaces/ILightEffect.h"
-#include "actuators/light/Color.h"
+#include "light/Color.h"
 
 class ChargingFlow : public ILightEffect {
 public:

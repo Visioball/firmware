@@ -1,10 +1,11 @@
 #include "Light.h"
+#include "motion/Motion.h"
 
 #ifdef ARDUINO
 #include <Arduino.h>
 #endif
 
-Light::Light(ILightOutput &output, const Spatial &spatial, const Motion &motion, size_t activeLedCount)
+Light::Light(ILightOutput &output, const Spatial &spatial, const IMotion &motion, size_t activeLedCount)
     : output_(output), spatial_(spatial), motion_(motion), activeLedCount_(activeLedCount) {
   for (size_t i = 0; i < leds_.size(); ++i) {
     leds_[i].id = i;

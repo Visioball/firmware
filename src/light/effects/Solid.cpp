@@ -1,6 +1,6 @@
 #include "Solid.h"
 
-#include "actuators/light/LED.h"
+#include "light/LED.h"
 
 Solid::Solid(const Color &color) : color_(color) {}
 

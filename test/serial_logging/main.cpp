@@ -1,5 +1,17 @@
 #include <cassert>
-#include "SerialLogging.h"
+#include "debug/SerialLogging.h"
+#include "debug/DebugLogger.h"
+#include "motion/Motion.h"
+
+class FakeMotionSensor : public IMotionSensor {
+public:
+    bool begin() override { return true; }
+    bool read(MotionSample& sample) override {
+        sample.acceleration = {0.0f, 0.0f, 1.0f};
+        sample.gyroscope = {1.0f, 2.0f, 3.0f};
+        return true;
+    }
+};
 
 int main() {
     assert(SerialLogging::enabled());
@@ -28,4 +40,18 @@ int main() {
     assert(!SerialLogging::enabled());
     LOG_PRINTLN("hidden");
     assert(Serial.output == "[CMD] Serial logging: ON\nvisible[CMD] Serial logging: OFF\n");
+
+    SerialLogging::setEnabled(true);
+    Serial.output.clear();
+    FakeMotionSensor sensor;
+    Orientation orientation;
+    Motion motion(sensor, orientation);
+    DebugLogger::printMotion(motion, orientation);
+    assert(Serial.output.find("Accel direction unavailable") != std::string::npos);
+    assert(Serial.output.find("Orientation unavailable") != std::string::npos);
+    assert(motion.begin() && motion.update());
+    Serial.output.clear();
+    DebugLogger::printMotion(motion, orientation);
+    assert(Serial.output.find("Gyro (deg/s): X  1.00 Y  2.00 Z  3.00") != std::string::npos);
+    assert(Serial.output.find("Orientation (w,x,y,z):") != std::string::npos);
 }

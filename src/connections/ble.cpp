@@ -1,7 +1,7 @@
 #include "ble.h"
-#include "../SerialLogging.h"
-#include "../actuators/light/Light.h"
-#include "../actuators/sound/Sound.h"
+#include "debug/SerialLogging.h"
+#include "../light/Light.h"
+#include "../sound/Sound.h"
 #include "../energy/Energy.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>

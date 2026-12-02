@@ -342,27 +342,30 @@ ground.
 
 ## Structure
 
-The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
-`Spotifyle` sound effect in the diagram is implemented as `WAV`.
+The architecture follows the main, light, motion and sound diagrams in
+`docs/`. Hardware adapters, diagnostics and additional effects are retained
+where the diagrams omit implementation details.
 
-- `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `Motion` and the
-  `IActuator`s for light and sound.
-- `src/interfaces/`: `IActuator` and the light and sound effect/output interfaces.
-- `src/actuators/light/`: `Light` (72 `LED`s), `Color`, `LightEffectType`,
+- `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `IMotion`,
+  `ILight` and `ISound`.
+- `src/interfaces/`: motion, light, sound, effect and hardware interfaces.
+- `src/light/`: `Light` (72 `LED`s), `Color`, `LightEffectType`,
   the `LEDOutput` adapter and the LED test mapping in
   `LEDPositions.h`; concrete effects (`Solid`, `HorizontalSplit`,
   `SingleLED`, `LavaGlow`) live in `effects/`.
-- `src/actuators/sound/`: the `Sound` engine (six `Speaker`s) with the
+- `src/sound/`: the `Sound` engine (six `Speaker`s) with the
   `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WAV`,
   plus the `I2sOutput` adapter. SoundFont, WAV and Synth each have their
   own `soundfont/`, `wav/` and `synth/` folders. This subsystem requires
   the ESP32 and is built for the BMI270 boards.
-- `src/actuators/sound/dsp/`: the shared `DSP` class contains audio
+- `src/sound/dsp/`: the shared `DSP` class contains audio
   rendering and reusable filters; each effect keeps its own playback state.
 - `src/motion/`: `Motion` derives and filters speed, direction and
   acceleration from `MotionSample`. Its `MotionState` snapshot, including
   validity flags and activity, is available to both light and sound effects.
   `Orientation` estimates the ball's rotation from the sensor data.
+- `src/motion/sensors/`: `MPU9250Sensor` and `Bmi270Sensor` are the
+  board-specific `IMotionSensor` adapters.
 - `src/motion/spatial/`: `Vector3`, `Quaternion` and `Spatial` provide
   coordinate transformations and position queries; they do not choose
   light colours or sounds.
@@ -375,28 +378,32 @@ The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
   On the DevKit v1.1 its inactivity policy enters deep sleep and uses BMI270
   INT1 as the wake source through `IMotionInterrupt`. The policy is not enabled
   on the other boards.
-- `src/sensors/`: the `IMotionSensor` adapters `MPU9250Sensor` (MPU9250 DevKit)
-  and `Bmi270Sensor` (XIAO and DevKit v1.1).
 - `src/configuration/`, `src/connections/`, `src/debug/`: BLE JSON
-  configuration, BLE transport and diagnostic logging (BMI270 builds).
+  configuration, BLE transport and diagnostic logging. Motion logging is
+  available on the MPU9250 board; BLE and detailed diagnostics use BMI270.
+  The shared serial logging controls live in `src/debug/SerialLogging.h`;
+  subsystem-specific error messages and measurement collection stay close to
+  the code they describe.
   `BleController` in the existing `ble.h`/`ble.cpp` applies received settings,
   builds device status and publishes the audio catalog.
 - `Light` owns configured light settings, the normal/status effect selection
   and startup battery indication. `Sound::begin()` owns filesystem/audio
   initialization, soundfont scanning and status-sound startup.
+- `LEDOutput::begin()` initializes and clears the configured LED strips;
+  `Sound::updateMotion()` reports unavailable motion values used by audio.
 - `src/main.cpp`: initializes the board-specific hardware and connects a
-  shared `Orientation` to `Motion` and `Spatial`, and `Motion`, `Light`,
-  and the sound actuator to `Ball`. It retains startup order, interrupt/task
+  shared `Orientation` to `Motion` and `Spatial`, and implementations of
+  `IMotion`, `ILight` and `ISound` to `Ball`. It retains startup order, interrupt/task
   wiring and the runtime coordination of the existing classes.
 - `test/architecture/`: hardware-independent C++ checks with fake
-  output, sensor and sound actuator.
+  output, sensor, motion, light and sound.
 
 The per-board source selection is done with `build_src_filter` in
 `platformio.ini`; headers shared by all boards must stay free of
 board-specific dependencies.
 
-`Ball` holds references to `Motion`, `Light`, and the sound `IActuator`. Its
-`update()` reads motion and then updates both actuators. `Light` contains up
+`Ball` holds references to `IMotion`, `ILight`, and `ISound`. Its
+`update()` reads motion and then updates sound and light. `Light` contains up
 to **72 LEDs**, and `Sound` contains six speakers. The MPU9250 DevKit firmware
 configures the 18-LED test setup and lights LEDs in red at 96/255 brightness.
 It starts with `HorizontalSplit` (upper half on) and alternates every ten
@@ -405,7 +412,7 @@ remains disabled.
 When LEDs are tied for highest, `SingleLED` uses the lowest numbered LED.
 Rotation around the vertical axis alone does not change which LED is highest.
 
-The test mapping is in `src/actuators/light/LEDPositions.h`. LEDs 1-9 are on
+The test mapping is in `src/light/LEDPositions.h`. LEDs 1-9 are on
 the lower face and 10-18 are on the sensor face, following the photographed
 arrow on each face; array indices are zero-based. The nine LEDs on each
 triangular board are approximated as equally spaced around a circular ring on
@@ -475,7 +482,7 @@ hardware geometry and ownership before implementing spatial effects.
 With a native C++ compiler, the model checks can be run without an ESP32:
 
 ```powershell
-g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp src\energy\Energy.cpp src\actuators\light\Light.cpp src\actuators\light\LEDOutput.cpp (Get-ChildItem src\actuators\light\effects -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
+g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp src\energy\Energy.cpp src\light\Light.cpp src\light\LEDOutput.cpp (Get-ChildItem src\light\effects -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
 .\architecture-tests.exe
 ```
 

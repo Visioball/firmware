@@ -11,6 +11,7 @@ class Adafruit_NeoPixel {
 public:
   explicit Adafruit_NeoPixel(std::size_t count) : pixels(count) {}
 
+  void begin() { ++beginCount; }
   void clear() { pixels.assign(pixels.size(), 0); }
   void setBrightness(uint8_t value) { brightness = value; }
   void setPixelColor(uint16_t index, uint32_t color) {
@@ -25,6 +26,7 @@ public:
 
   std::vector<uint32_t> pixels;
   uint8_t brightness = 0;
+  int beginCount = 0;
   int showCount = 0;
 };
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "actuators/light/Color.h"
+#include "light/Color.h"
 #include "interfaces/ILightEffect.h"
 
 class Solid : public ILightEffect {

@@ -4,7 +4,7 @@
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
 #include <Arduino.h>
 #include <esp_sleep.h>
-#include "../SerialLogging.h"
+#include "debug/SerialLogging.h"
 #endif
 
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11

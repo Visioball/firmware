@@ -1,6 +1,6 @@
 #include "SingleLED.h"
 
-#include "actuators/light/LED.h"
+#include "light/LED.h"
 #include "motion/spatial/Spatial.h"
 
 SingleLED::SingleLED(const Vector3 *positions, size_t count, const Color &color)

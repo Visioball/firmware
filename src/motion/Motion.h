@@ -1,5 +1,6 @@
 #pragma once
 
+#include "interfaces/IMotion.h"
 #include "interfaces/IMotionSensor.h"
 #include "motion/Orientation.h"
 #include <stdint.h>
@@ -24,7 +25,7 @@ struct MotionState {
   bool movementStarted = false;
 };
 
-class Motion {
+class Motion : public IMotion {
 private:
   IMotionSensor &sensor_;
   Vector3 gyroscope_;
@@ -43,12 +44,12 @@ private:
 public:
   Motion(IMotionSensor &sensor, Orientation &orientation);
 
-  bool begin();
-  bool update();
+  bool begin() override;
+  bool update() override;
 
   const Vector3 &getAccelerationValue() const;
   const Vector3 &getGyroscopeValue() const;
-  const MotionState &state() const { return state_; }
+  const MotionState &state() const override { return state_; }
   bool getRollingSpeed(float &radiansPerSecond) const;
   bool getRollingDirection(float &direction) const;
   bool getLinearAcceleration(float &g) const;

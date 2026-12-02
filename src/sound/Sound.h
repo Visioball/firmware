@@ -10,8 +10,8 @@
 #include "wav/WAV.h"
 #include "Beep.h"
 #include "interfaces/ISoundOutput.h"
-#include "../../configuration/config.h"
-#include "../../interfaces/IActuator.h"
+#include "../configuration/config.h"
+#include "interfaces/ISound.h"
 
 struct BenchmarkStats {
     uint32_t triggerCount;
@@ -50,7 +50,7 @@ struct AudioChainStats {
     int64_t writeReturnMaxUs = 0;
 };
 
-class Sound final : public IActuator {
+class Sound final : public ISound {
 public:
     explicit Sound(ISoundOutput& output);
     ~Sound();
@@ -88,7 +88,7 @@ public:
     void resetRollingSpeed();
     void triggerHeartbeat(float intensity = 0.5f);
     bool update() override;
-    void setEnabled(bool enabled) override { this->enabled = enabled; }
+    void setEnabled(bool enabled) { this->enabled = enabled; }
 
     void setEffect(ISoundEffect& effect);
     void setEffectType(SoundEffectType type);

@@ -2,7 +2,7 @@
 
 #include <stddef.h>
 
-#include "actuators/light/Color.h"
+#include "light/Color.h"
 #include "motion/spatial/Vector3.h"
 #include "interfaces/ILightEffect.h"
 
