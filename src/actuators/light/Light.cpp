@@ -4,8 +4,8 @@
 #include <Arduino.h>
 #endif
 
-Light::Light(ILightOutput &output, const Spatial &spatial, size_t activeLedCount)
-    : output_(output), spatial_(spatial), activeLedCount_(activeLedCount) {
+Light::Light(ILightOutput &output, const Spatial &spatial, const Motion &motion, size_t activeLedCount)
+    : output_(output), spatial_(spatial), motion_(motion), activeLedCount_(activeLedCount) {
   for (size_t i = 0; i < leds_.size(); ++i) {
     leds_[i].id = i;
   }
@@ -95,8 +95,9 @@ bool Light::update() {
   if (activeEffect_ == nullptr) {
     return false;
   }
+  const MotionState motion = motion_.state();
   for (size_t i = 0; i < activeLedCount_; ++i) {
-    if (!activeEffect_->update(leds_[i], spatial_)) {
+    if (!activeEffect_->update(leds_[i], spatial_, motion)) {
       return false;
     }
   }

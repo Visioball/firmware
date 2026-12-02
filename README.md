@@ -203,8 +203,8 @@ frame at 800 kHz alone takes about 2.16 ms on the wire, excluding overhead.
 
 The system task samples motion and publishes the latest audio controls before
 updating the LEDs; the separate audio task can render while LEDs are sent.
-`Config::Motion::AUDIO_SMOOTHING` controls filtering of BMI270 audio motion
-inputs, and `ROLLING_SMOOTHING` controls the WAV rolling-speed input. Values
+`Config::Motion::ANGULAR_SMOOTHING` controls filtering of angular speed
+inputs, and `ROLLING_SMOOTHING` controls the shared rolling-speed input. Values
 near 1 react faster but can be noisier; 0.3 restores the previous filtering.
 These settings do not change the orientation filter used for the LEDs.
 
@@ -268,6 +268,19 @@ While a file is being loaded, the audio task streams silence. Only one
 file-backed playback effect is kept in memory at a time, plus a dedicated
 Xylophone SF2 for status sounds; switching WAV tracks restarts
 the new track at its beginning, using the existing output sample rate.
+SF2 playback chooses random notes in a low register at rest (roughly every
+1.28-1.92 seconds). Rolling and estimated linear acceleration both increase
+the number of strikes and their velocity; a new movement triggers a note
+immediately. Lower rolling speeds have extra sensitivity: at 3 rad/s notes
+follow roughly every 148-222 ms, and at 24 rad/s every 53-80 ms. Pitch rises
+with rolling speed, not acceleration alone. Linear acceleration subtracts
+estimated gravity, with a noise deadband and a short decay; it is an estimate
+and may drift as the orientation estimate adjusts to sustained acceleration.
+At higher speeds the rolling direction also shifts the random note range.
+Direction is relative to the estimated orientation at startup and can drift.
+The speed range for both SF2 and WAV is configured by `Config::Motion::MAX_ROLLING_SPEED`
+in `config.h`; `ACCEL_DEADBAND` and `MAX_LINEAR_ACCEL` tune the shared
+acceleration response.
 If a WAV allocation fails, the serial log reports the required size, total
 free PSRAM and largest contiguous PSRAM block. A large file needs a contiguous
 block and at least 256 KB of PSRAM to remain free; free memory can be
@@ -330,7 +343,7 @@ ground.
 ## Structure
 
 The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
-`Spotifyle` sound effect in the diagram is implemented as `WavDSP`.
+`Spotifyle` sound effect in the diagram is implemented as `WAV`.
 
 - `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `Motion` and the
   `IActuator`s for light and sound.
@@ -340,12 +353,19 @@ The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
   `LEDPositions.h`; concrete effects (`Solid`, `HorizontalSplit`,
   `SingleLED`, `LavaGlow`) live in `effects/`.
 - `src/actuators/sound/`: the `Sound` engine (six `Speaker`s) with the
-  `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WavDSP`,
-  plus the `I2sOutput` adapter. This subsystem requires the ESP32 and is
-  built for the BMI270 boards.
-- `src/motion/`: `Motion` and `Orientation`, using the `IMotionSensor`
-  interface and `MotionSample`.
-- `src/motion/spatial/`: `Vector3`, `Quaternion` and `Spatial`.
+  `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WAV`,
+  plus the `I2sOutput` adapter. SoundFont, WAV and Synth each have their
+  own `soundfont/`, `wav/` and `synth/` folders. This subsystem requires
+  the ESP32 and is built for the BMI270 boards.
+- `src/actuators/sound/dsp/`: the shared `DSP` class contains audio
+  rendering and reusable filters; each effect keeps its own playback state.
+- `src/motion/`: `Motion` derives and filters speed, direction and
+  acceleration from `MotionSample`. Its `MotionState` snapshot, including
+  validity flags and activity, is available to both light and sound effects.
+  `Orientation` estimates the ball's rotation from the sensor data.
+- `src/motion/spatial/`: `Vector3`, `Quaternion` and `Spatial` provide
+  coordinate transformations and position queries; they do not choose
+  light colours or sounds.
 - `src/energy/`: `Energy` applies the connection and motion inactivity policy
   and can obtain a battery percentage from a `BatteryLevelMeter` implementation.
   A meter, if provided, must outlive the `Energy`

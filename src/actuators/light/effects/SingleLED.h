@@ -10,7 +10,7 @@ class SingleLED : public ILightEffect {
 public:
   SingleLED(const Vector3 *positions, size_t count, const Color &color);
   void setColor(const Color &color) { color_ = color; }
-  bool update(LED &led, const Spatial &spatial) const override;
+  bool update(LED &led, const Spatial &spatial, const MotionState &motion) const override;
 
 private:
   const Vector3 *positions_;

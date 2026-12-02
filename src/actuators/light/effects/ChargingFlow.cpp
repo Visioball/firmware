@@ -61,7 +61,7 @@ void ChargingFlow::setFrameTime(uint32_t timeMs) {
   frameTimeMs_ = timeMs;
 }
 
-bool ChargingFlow::update(LED &led, const Spatial &) const {
+bool ChargingFlow::update(LED &led, const Spatial &, const MotionState &) const {
   Color color{};
   if (nfcIndicatorEnabled_) {
     const float phase = static_cast<float>(frameTimeMs_ % BLE_CYCLE_MS) / BLE_CYCLE_MS;

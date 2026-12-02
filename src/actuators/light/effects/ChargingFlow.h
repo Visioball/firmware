@@ -13,7 +13,7 @@ public:
   void setFrameTime(uint32_t timeMs);
   void setCharging(bool charging) { charging_ = charging; }
   void setNfcIndicator(bool enabled) { nfcIndicatorEnabled_ = enabled; }
-  bool update(LED &led, const Spatial &spatial) const override;
+  bool update(LED &led, const Spatial &spatial, const MotionState &motion) const override;
 
 private:
   uint32_t frameTimeMs_ = 0;

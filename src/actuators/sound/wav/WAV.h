@@ -1,10 +1,11 @@
 #pragma once
-#include "DspComponents.h"
+#include "../dsp/DSP.h"
+#include "WavSource.h"
 #include "interfaces/ISoundEffect.h"
 
-class WavDSP final : public ISoundEffect {
+class WAV final : public ISoundEffect {
 public:
-    SoundEffectType type() const override { return SoundEffectType::WavDSP; }
+    SoundEffectType type() const override { return SoundEffectType::WAV; }
     static constexpr int MAX_TRACKS = 8;
     int scanFiles();
     int count() const { return trackCount; }
@@ -14,8 +15,7 @@ public:
     void restart(float outputRate);
     void unload() { source.freeBuffer(); }
     void start() override;
-    void update(float, float, float) override {}
-    void setRollingSpeed(float radiansPerSecond);
+    void update(const MotionState &motion) override;
     void render(float* output, int sampleCount, float sampleRate, float volume) override;
 
     float sampleRate() const;
@@ -24,7 +24,7 @@ public:
 
 private:
     WavSource source;
-    SampleVoice voice;
+    DSP::SampleVoice voice;
     float playbackSpeed = 1.0f;
     int trackCount = 0;
     char trackPaths[MAX_TRACKS][64]{};

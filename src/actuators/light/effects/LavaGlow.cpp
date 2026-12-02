@@ -48,7 +48,7 @@ void LavaGlow::setControls(float xControlDegrees, float yControlDegrees,
   timeMs_ = timeMs;
 }
 
-bool LavaGlow::update(LED &led, const Spatial &) const {
+bool LavaGlow::update(LED &led, const Spatial &, const MotionState &) const {
   constexpr float PI = 3.14159265358979323846f;
   constexpr float MIN_ANIMATION_HZ = 0.25f;
   constexpr float MAX_ANIMATION_HZ = 2.0f;

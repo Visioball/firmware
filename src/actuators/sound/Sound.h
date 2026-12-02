@@ -4,10 +4,10 @@
 #include <freertos/task.h>
 #include <freertos/semphr.h>
 #include <atomic>
-#include "Synth.h"
-#include "SoundFont.h"
+#include "synth/Synth.h"
+#include "soundfont/SoundFont.h"
 #include "StatusSounds.h"
-#include "WavDSP.h"
+#include "wav/WAV.h"
 #include "Beep.h"
 #include "interfaces/ISoundOutput.h"
 #include "../../configuration/config.h"
@@ -82,8 +82,7 @@ public:
 
     void setMasterVolume(float volumePercent);
     float getMasterVolume() const;
-    void updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now,
-                      int64_t measurementStartUs = 0);
+    void updateMotion(const MotionState &motion, uint32_t now, int64_t measurementStartUs = 0);
     void beginChainMeasurement();
     AudioChainStats endChainMeasurement();
     void resetRollingSpeed();
@@ -103,9 +102,9 @@ private:
     bool renderAudioBlock(float* output, int sampleCount, int64_t& measurementStartUs,
                           int64_t& measurementRenderStartUs, uint32_t& measurementGeneration);
 
-    WavDSP wavDsp;
+    WAV wav;
     SoundFont soundFont;
-    SoundFont statusSoundFont;
+    SoundFont statusSoundFont{false};
     StatusSoundEvents statusSoundEvents;
     StatusSoundSequence statusSoundSequence;
     bool statusSoundLoaded = false;

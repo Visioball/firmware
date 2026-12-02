@@ -11,6 +11,7 @@
 #include "effects/ChargingFlow.h"
 #include "effects/HorizontalSplit.h"
 #include "motion/spatial/Spatial.h"
+#include "motion/Motion.h"
 
 class Light : public IActuator {
 
@@ -21,6 +22,7 @@ class Light : public IActuator {
   private:
   ILightOutput &output_;
   const Spatial &spatial_;
+  const Motion &motion_;
   ILightEffect *activeEffect_ = nullptr;
   std::array<LED, MAX_LEDS> leds_;
   size_t activeLedCount_;
@@ -30,7 +32,7 @@ class Light : public IActuator {
   bool connectionAllowsLight_ = true;
 
 public:
-  Light(ILightOutput &output, const Spatial &spatial, size_t activeLedCount);
+  Light(ILightOutput &output, const Spatial &spatial, const Motion &motion, size_t activeLedCount);
   bool begin(const Vector3 *positions, bool connectionAllowsLight);
   const LightSettings &settings() const { return settings_; }
   void setSettings(const LightSettings &settings);

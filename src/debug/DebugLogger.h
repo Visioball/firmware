@@ -3,11 +3,12 @@
 
 class Sound;
 class Bmi270Sensor;
+class Motion;
 
 class DebugLogger {
 public:
-    DebugLogger(Sound& sound, Bmi270Sensor& sensor, volatile uint32_t& isrCounter)
-        : sound(sound), sensor(sensor), hardwareIsrCounter(isrCounter) {}
+    DebugLogger(Sound& sound, Bmi270Sensor& sensor, const Motion& motion, volatile uint32_t& isrCounter)
+        : sound(sound), sensor(sensor), motion(motion), hardwareIsrCounter(isrCounter) {}
     void printStartupBanner(int resetReason);
     void printTaskStarted(const char* taskName, int core, int priority);
 
@@ -33,6 +34,7 @@ private:
 
     Sound& sound;
     Bmi270Sensor& sensor;
+    const Motion& motion;
     volatile uint32_t& hardwareIsrCounter;
     uint32_t lastLogTime = 0;
     uint32_t lastBlockSizeSwitchTime = 0;

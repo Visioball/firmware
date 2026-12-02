@@ -62,7 +62,6 @@ namespace Config {
         constexpr float MAX_VOLUME      = 100.0f;
         constexpr float OUTPUT_GAIN     = 1.9952623f; // +6 dB; 1.0 disables extra gain
         constexpr int   DEFAULT_BLOCK_SIZE = 128;   // 128 or 256 samples
-        constexpr float WAV_MAX_ROLLING_SPEED = 24.0f; // rad/s: 3 m/s at 12.5 cm radius
     }
 
     namespace Light {
@@ -77,10 +76,17 @@ namespace Config {
     namespace Motion {
         constexpr float MOTION_GAIN          = 180.0f;
         constexpr float STATIONARY_THRESHOLD = 0.4f;
-        constexpr float AUDIO_SMOOTHING      = 0.5f; // Previous: 0.3f
+        constexpr float ANGULAR_SMOOTHING    = 0.5f; // Previous: 0.3f
         constexpr float ROLLING_SMOOTHING    = 0.5f; // Previous: 0.3f
-        static_assert(AUDIO_SMOOTHING > 0.0f && AUDIO_SMOOTHING <= 1.0f,
-                      "AUDIO_SMOOTHING must be greater than 0 and at most 1");
+        constexpr float MAX_ROLLING_SPEED = 24.0f; // rad/s: 3 m/s at 12.5 cm radius
+        constexpr float ACCEL_DEADBAND = 0.06f; // g
+        constexpr float MAX_LINEAR_ACCEL = 0.6f; // g
+        static_assert(MAX_ROLLING_SPEED > STATIONARY_THRESHOLD,
+                      "MAX_ROLLING_SPEED must exceed STATIONARY_THRESHOLD");
+        static_assert(MAX_LINEAR_ACCEL > ACCEL_DEADBAND,
+                      "MAX_LINEAR_ACCEL must exceed ACCEL_DEADBAND");
+        static_assert(ANGULAR_SMOOTHING > 0.0f && ANGULAR_SMOOTHING <= 1.0f,
+                      "ANGULAR_SMOOTHING must be greater than 0 and at most 1");
         static_assert(ROLLING_SMOOTHING > 0.0f && ROLLING_SMOOTHING <= 1.0f,
                       "ROLLING_SMOOTHING must be greater than 0 and at most 1");
     }

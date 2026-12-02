@@ -1,3 +1,3 @@
 #pragma once
 
-enum class SoundEffectType { SoundFont, WavDSP, Synth, Beep, Silent };
+enum class SoundEffectType { SoundFont, WAV, Synth, Beep, Silent };

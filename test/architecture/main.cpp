@@ -15,6 +15,7 @@
 #include "actuators/light/effects/Solid.h"
 #include "actuators/light/effects/ChargingFlow.h"
 #include "actuators/sound/StatusSounds.h"
+#include "actuators/sound/soundfont/SoundFontMotion.h"
 #include "energy/Energy.h"
 #include "connections/CommunicationProtocol.h"
 #include "interfaces/IActuator.h"
@@ -54,6 +55,15 @@ public:
   FakeLightOutput *observedOutput = nullptr;
   int showCountAtUpdate = -1;
   bool succeeds = true;
+};
+
+class RecordingLightEffect : public ILightEffect {
+public:
+  bool update(LED &, const Spatial &, const MotionState &motion) const override {
+    observed = motion;
+    return true;
+  }
+  mutable MotionState observed;
 };
 
 class FakeMotionSensor : public IMotionSensor {
@@ -140,15 +150,19 @@ void testRollingSpeed() {
   Orientation orientation;
   Motion motion(sensor, orientation);
   float speed = -1;
+  float direction = 2;
   assert(!motion.getRollingSpeed(speed) && speed == -1);
+  assert(!motion.getRollingDirection(direction) && direction == 2);
   assert(motion.begin());
   assert(motion.update());
   assert(motion.getRollingSpeed(speed) && std::fabs(speed - 3.14159265f) < 0.001f);
+  assert(motion.getRollingDirection(direction) && std::fabs(direction + 1.0f) < 0.001f);
 
   sensor.nextSample.gyroscope = {-180, 0, 0};
   sensor.nextSample.timestampMs = 0;
   assert(motion.update());
   assert(motion.getRollingSpeed(speed) && std::fabs(speed - 3.14159265f) < 0.001f);
+  assert(motion.getRollingDirection(direction) && std::fabs(direction) < 0.001f);
 
   sensor.nextSample.gyroscope = {0, 0, 180};
   sensor.nextSample.timestampMs = 0;
@@ -157,11 +171,13 @@ void testRollingSpeed() {
     assert(motion.update());
   }
   assert(motion.getRollingSpeed(speed) && speed < 0.001f);
+  assert(!motion.getRollingDirection(direction));
 
   sensor.readSucceeds = false;
   assert(!motion.update());
   speed = -1;
   assert(!motion.getRollingSpeed(speed) && speed == -1);
+  assert(!motion.getRollingDirection(direction));
 
   sensor.readSucceeds = true;
   sensor.nextSample.acceleration = {1, 0, 0};
@@ -177,6 +193,145 @@ void testRollingSpeed() {
   assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.75f * 3.14159265f) < 0.001f);
 }
 
+void testLinearAcceleration() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  float acceleration = -1.0f;
+  assert(!motion.getLinearAcceleration(acceleration));
+  assert(motion.begin() && motion.update());
+  assert(motion.getLinearAcceleration(acceleration) && acceleration < 0.001f);
+
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.acceleration = {0.15f, 0, 1};
+  assert(motion.update());
+  assert(motion.getLinearAcceleration(acceleration) &&
+         std::fabs(acceleration - 0.15f) < 0.001f);
+  SoundFontMotion audio;
+  audio.setMotion(motion.state());
+  assert(audio.intervalSeconds() < 0.32f);
+  assert(audio.advance(1.0f / (audio.intervalSeconds() * 1000.0f)));
+  Spatial spatial(orientation);
+  FakeLightOutput output;
+  Light light(output, spatial, motion, 1);
+  RecordingLightEffect effect;
+  light.setEffect(effect);
+  light.setEnabled(true);
+  assert(light.update());
+  assert(effect.observed.linearAccelerationValid && effect.observed.movementStarted);
+  assert(effect.observed.activityLevel == motion.state().activityLevel);
+
+  sensor.nextSample.acceleration = {0, 0, std::numeric_limits<float>::quiet_NaN()};
+  assert(motion.update());
+  assert(!motion.getLinearAcceleration(acceleration));
+  sensor.readSucceeds = false;
+  assert(!motion.update());
+  assert(!motion.getLinearAcceleration(acceleration));
+
+  sensor.readSucceeds = true;
+  sensor.nextSample.acceleration = {1, 0, 0};
+  assert(motion.update());
+  assert(motion.getLinearAcceleration(acceleration) && acceleration < 0.001f);
+}
+
+void testSoundFontMotion() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  assert(motion.begin() && motion.update());
+  SoundFontMotion idle;
+  idle.setMotion(motion.state());
+  assert(std::fabs(idle.intervalSeconds() - 1.6f) < 0.001f);
+  assert(idle.note(0) == 48 && idle.note(4) == 57);
+  for (int percent : {80, 120}) {
+    idle.setNextInterval(percent);
+    int elapsed = 1;
+    while (!idle.advance(1.0f / (idle.intervalSeconds() * 1000.0f))) {
+      assert(++elapsed <= percent * 16 + 2);
+    }
+    assert(elapsed >= percent * 16 - 2);
+  }
+
+  float previousInterval = 1.7f;
+  int previousStrikes = 0;
+  for (float speed : {0.0f, 3.0f, 6.0f, 12.0f, 24.0f}) {
+    assert(motion.begin());
+    sensor.nextSample.timestampMs = 0;
+    sensor.nextSample.gyroscope = {0, speed * 57.2957795f, 0};
+    assert(motion.update());
+    SoundFontMotion rate;
+    rate.setMotion(motion.state());
+    assert(rate.intervalSeconds() < previousInterval);
+    previousInterval = rate.intervalSeconds();
+    int strikes = 0;
+    for (int sample = 0; sample < 10000; ++sample) {
+      if (rate.advance(1.0f / (rate.intervalSeconds() * 1000.0f))) {
+        ++strikes;
+        rate.setNextInterval(100);
+      }
+    }
+    const int expected = static_cast<int>(10.0f / rate.intervalSeconds());
+    assert(strikes >= expected - 1 && strikes <= expected + 1);
+    assert(strikes > previousStrikes);
+    previousStrikes = strikes;
+  }
+
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {0, 57.2957795f, 0};
+  assert(motion.update());
+  SoundFontMotion notes;
+  notes.setMotion(motion.state());
+  const int slowNote = notes.note(0);
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {0, 2.0f * 57.2957795f, 0};
+  assert(motion.update());
+  notes.setMotion(motion.state());
+  assert(notes.note(0) > slowNote);
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {24.0f * 57.2957795f, 0, 0};
+  assert(motion.update());
+  notes.setMotion(motion.state());
+  const int oppositeNote = notes.note(0);
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope.x = -24.0f * 57.2957795f;
+  assert(motion.update());
+  notes.setMotion(motion.state());
+  assert(notes.note(0) > oppositeNote && notes.note(4) == 81);
+
+  assert(motion.begin());
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  sensor.nextSample.timestampMs = 0;
+  assert(motion.update());
+  sensor.nextSample.acceleration = {0.15f, 0, 1};
+  sensor.nextSample.timestampMs = 1;
+  assert(motion.update());
+  assert(motion.state().movementStarted && motion.state().activityLevel > 0.0f);
+  SoundFontMotion acceleration;
+  acceleration.setMotion(motion.state());
+  assert(acceleration.intervalSeconds() < 0.32f);
+  assert(acceleration.note(0) == 48 && acceleration.note(4) == 57);
+  assert(acceleration.advance(1.0f / (acceleration.intervalSeconds() * 1000.0f)));
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.timestampMs = 151;
+  assert(motion.update());
+  const float decayingLevel = motion.state().activityLevel;
+  assert(decayingLevel > 0.0f && !motion.state().movementStarted);
+  sensor.nextSample.timestampMs = 1501;
+  assert(motion.update());
+  assert(motion.state().activityLevel < decayingLevel);
+  sensor.readSucceeds = false;
+  assert(!motion.update());
+  assert(!motion.state().rollingSpeedValid && motion.state().activityLevel == 0.0f);
+}
+
 void testLightStatusLifecycle() {
   FakeMotionSensor sensor;
   sensor.nextSample.acceleration = {0, 0, 1};
@@ -186,7 +341,7 @@ void testLightStatusLifecycle() {
   assert(motion.begin() && motion.update());
   Spatial spatial(orientation);
   FakeLightOutput output;
-  Light light(output, spatial, 72);
+  Light light(output, spatial, motion, 72);
   std::array<Vector3, 72> positions;
   positions.fill({0, 0, 1});
   assert(light.begin(positions.data(), false));
@@ -416,6 +571,8 @@ int main() {
   testStatusSoundSequence();
   testLEDOutput();
   testRollingSpeed();
+  testLinearAcceleration();
+  testSoundFontMotion();
   CommunicationProtocol::DeviceStatus status;
   status.lightEnabled = true;
   status.lightIntensity = 128;
@@ -535,7 +692,7 @@ int main() {
   Motion motion(sensor, orientationEstimate);
   Spatial spatial(orientationEstimate);
   FakeLightOutput output;
-  Light light(output, spatial, 45);
+  Light light(output, spatial, motion, 45);
   FakeSoundActuator sound;
   Ball ball(motion, light, sound);
   Color red;
@@ -544,7 +701,7 @@ int main() {
   Solid solid(red);
 
   FakeLightOutput limitedOutput;
-  Light limitedLight(limitedOutput, spatial, 1);
+  Light limitedLight(limitedOutput, spatial, motion, 1);
   limitedLight.setEffect(solid);
   limitedLight.setEnabled(true);
   for (const auto &sample : std::array<std::array<uint8_t, 2>, 6>{{
@@ -574,40 +731,40 @@ int main() {
   LavaGlow lavaGlow;
   LED lavaPixel;
   lavaGlow.setControls(0.0f, -90.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const Color redGlow = lavaPixel.color;
   assert(redGlow.red > 0 && redGlow.green == 0 && redGlow.blue == 0);
 
   lavaGlow.setControls(0.0f, 90.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   assert(lavaPixel.color.red > 0 && lavaPixel.color.green > 0);
 
   lavaGlow.setControls(-90.0f, 0.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int lowIntensity =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   lavaGlow.setControls(90.0f, 0.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int highIntensity =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   assert(lowIntensity > 0 && highIntensity > lowIntensity);
 
   lavaGlow.setControls(0.0f, 0.0f, 0.0f, 0);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int firstGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   lavaGlow.setControls(0.0f, 0.0f, 0.0f, 1000);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int laterGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   assert(firstGlow != laterGlow);
 
   lavaGlow.setControls(0.0f, 0.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int slowGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   lavaGlow.setControls(0.0f, 0.0f, 90.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int fastGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   assert(slowGlow != fastGlow);
@@ -643,12 +800,12 @@ int main() {
     assert(pixel.red == 0 && pixel.white == 0);
   }
 
-  Light allLeds(output, spatial, 72);
+  Light allLeds(output, spatial, motion, 72);
   allLeds.setEffect(solid);
   allLeds.setEnabled(true);
   assert(allLeds.update());
   assert(output.pixels[71].red == 255);
-  Light tooMany(output, spatial, 73);
+  Light tooMany(output, spatial, motion, 73);
   assert(!tooMany.update());
 
   assert(sound.update());
@@ -730,7 +887,7 @@ int main() {
   assert(std::fabs(world.z + 1.0f) < 0.001f);
 
   FakeLightOutput orientationOutput;
-  Light orientationLight(orientationOutput, orientationSpatial, 2);
+  Light orientationLight(orientationOutput, orientationSpatial, orientationMotion, 2);
   HorizontalSplit orientationSplit(red, Color{});
   orientationLight.setEffect(orientationSplit);
   orientationLight.setEnabled(true);
@@ -771,7 +928,7 @@ int main() {
   Motion mappedMotion(mappedSensor, mappedOrientation);
   Spatial mappedSpatial(mappedOrientation);
   FakeLightOutput mappedOutput;
-  Light mappedLight(mappedOutput, mappedSpatial, LED_POSITION_COUNT);
+  Light mappedLight(mappedOutput, mappedSpatial, mappedMotion, LED_POSITION_COUNT);
   SingleLED singleLED(LED_POSITIONS, LED_POSITION_COUNT, red);
   HorizontalSplit mappedSplit(red, Color{});
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
@@ -806,7 +963,7 @@ int main() {
   const uint8_t expectedWhite[] = {0, 0, 31, 100, 169, 200, 200};
   for (size_t i = 0; i < 7; ++i) {
     fadingLed.position.z = fadeHeights[i];
-    assert(fadingSplit.update(fadingLed, mappedSpatial));
+    assert(fadingSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
     assert(fadingLed.color.red == expectedRed[i]);
     assert(fadingLed.color.green == expectedGreen[i]);
     assert(fadingLed.color.blue == 64);
@@ -815,12 +972,12 @@ int main() {
   const float lowerHeights[] = {-1.0f, -0.15f, -0.019f, -0.001f, 0.0f};
   for (float height : lowerHeights) {
     fadingLed.position.z = height;
-    assert(mappedSplit.update(fadingLed, mappedSpatial));
+    assert(mappedSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
     assert(fadingLed.color.red == 0 && fadingLed.color.green == 0);
     assert(fadingLed.color.blue == 0 && fadingLed.color.white == 0);
   }
   fadingLed.hasPosition = false;
-  assert(!fadingSplit.update(fadingLed, mappedSpatial));
+  assert(!fadingSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
 
   mappedSensor.nextSample.acceleration.z = 2.0f;
   mappedSensor.nextSample.gyroscope.x = 80.0f;

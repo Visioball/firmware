@@ -1,9 +1,10 @@
-#include "WavDSP.h"
-#include "../../SerialLogging.h"
+#include "WAV.h"
+#include "../../../SerialLogging.h"
 #include <Arduino.h>
-#include "../../configuration/config.h"
+#include "../../../configuration/config.h"
+#include "motion/Motion.h"
 
-int WavDSP::scanFiles() {
+int WAV::scanFiles() {
     trackCount = 0;
     File root = LittleFS.open("/");
     if (!root || !root.isDirectory()) {
@@ -43,58 +44,47 @@ int WavDSP::scanFiles() {
     return trackCount;
 }
 
-const char* WavDSP::name(int index) const {
+const char* WAV::name(int index) const {
     return index >= 0 && index < trackCount ? trackNames[index] : "";
 }
 
-const char* WavDSP::path(int index) const {
+const char* WAV::path(int index) const {
     return index >= 0 && index < trackCount ? trackPaths[index] : "";
 }
 
-bool WavDSP::initialize(const char* wavPath, float outputRate) {
+bool WAV::initialize(const char* wavPath, float outputRate) {
     if (!source.loadFromFile(wavPath, true)) return false;
     restart(outputRate);
     return true;
 }
 
-void WavDSP::restart(float outputRate) {
+void WAV::restart(float outputRate) {
     float rate = (float)source.getSampleRate();
     voice.init(&source, outputRate > 0.0f ? outputRate : rate);
     voice.setEnvelope(0.005f, 0.05f, 1.0f, 0.2f);
     voice.noteOn(1.0f, 12000.0f);
 }
 
-void WavDSP::start() {
+void WAV::start() {
     voice.noteOn(1.0f, 12000.0f);
 }
 
-void WavDSP::setRollingSpeed(float radiansPerSecond) {
-    const float maxSpeed = Config::Sound::WAV_MAX_ROLLING_SPEED;
-    const float normalized = constrain(
-        (radiansPerSecond - Config::Motion::STATIONARY_THRESHOLD) /
-            (maxSpeed - Config::Motion::STATIONARY_THRESHOLD),
-        0.0f, 1.0f);
-    playbackSpeed = 1.0f + normalized;
+void WAV::update(const MotionState &motion) {
+    playbackSpeed = 1.0f + motion.rollingLevel;
 }
 
-void WavDSP::render(float* output, int sampleCount, float, float volume) {
-    voice.setPitch(1.0f);
-    voice.setTempo(playbackSpeed);
-    voice.setCutoff(16000.0f);
-    voice.render(output, sampleCount, 0.9f);
-    for (int i = 0; i < sampleCount; i++) {
-        output[i] = constrain(output[i] * volume, -1.0f, 1.0f);
-    }
+void WAV::render(float* output, int sampleCount, float, float volume) {
+    DSP::renderWav(voice, playbackSpeed, output, sampleCount, volume);
 }
 
-float WavDSP::sampleRate() const {
+float WAV::sampleRate() const {
     return (float)source.getSampleRate();
 }
 
-const char* WavDSP::storageType() const {
+const char* WAV::storageType() const {
     return source.isLoadedInPsram() ? "PSRAM" : (source.isFlashMapped() ? "FLASH-MAPPED" : "NONE");
 }
 
-const char* WavDSP::loadLog() const {
+const char* WAV::loadLog() const {
     return source.getLoadLog();
 }

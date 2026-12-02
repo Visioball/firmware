@@ -2,6 +2,7 @@
 #include "../SerialLogging.h"
 #include "../actuators/sound/Sound.h"
 #include "../sensors/Bmi270Sensor.h"
+#include "../motion/Motion.h"
 #include "../connections/ble.h"
 #include <esp_heap_caps.h>
 #include <esp_system.h>
@@ -185,7 +186,7 @@ void DebugLogger::handleSerialCommands() {
     } else if (cmd == 's' || cmd == 'S') {
         sound.setEffectType(SoundEffectType::SoundFont);
     } else if (cmd == 'd' || cmd == 'D') {
-        sound.setEffectType(SoundEffectType::WavDSP);
+        sound.setEffectType(SoundEffectType::WAV);
     } else if (cmd == 'm' || cmd == 'M') {
         sound.setEffectType(SoundEffectType::Synth);
     } else if (cmd == 'i' || cmd == 'I') {
@@ -245,7 +246,7 @@ void DebugLogger::update() {
         size_t totalPsram = ESP.getPsramSize() / (1024 * 1024);
 
         const char* modeStr = sound.getEffectType() == SoundEffectType::SoundFont ? "SOUNDFONT" :
-                      sound.getEffectType() == SoundEffectType::WavDSP ? "WAV DSP" :
+                      sound.getEffectType() == SoundEffectType::WAV ? "WAV" :
                       sound.getEffectType() == SoundEffectType::Silent ? "SILENT MODE TRANSITION" :
                       sound.getEffectType() == SoundEffectType::Beep ? "BEEP" : "SYNTH";
 
@@ -263,7 +264,7 @@ void DebugLogger::update() {
                           framesPerSecond, static_cast<double>(stats.streamElapsedUs) / 1000000.0);
         }
         LOG_PRINTF(" Gyro: %.2f rad/s | Synth tone: %.0f Hz | BMI270: %s\n",
-                  sensor.audioSample().angularSpeed, sound.getSynthFrequency(),
+                  motion.state().angularSpeed, sound.getSynthFrequency(),
                   sensor.connected() ? "connected" : "disconnected");
         LOG_PRINTF(" WAV Storage: %-12s\n", sound.getWavStorage());
         LOG_PRINTF(" WAV Load: %s\n", sound.getWavLoadLog());
@@ -297,7 +298,7 @@ void DebugLogger::update() {
         for (int i = 0; i < sound.getSoundFontCount(); i++) {
             LOG_PRINTF("'%d'=%s  ", i + 1, sound.getSoundFontName(i));
         }
-        LOG_PRINTLN("| 's'=SoundFont | 'd'=WavDSP | 'm'=Synth | 'i'=INT | 'r'=Reset | 'p'=Benchmark | 't'=Chain | 'l'=Logging");
+        LOG_PRINTLN("| 's'=SoundFont | 'd'=WAV | 'm'=Synth | 'i'=INT | 'r'=Reset | 'p'=Benchmark | 't'=Chain | 'l'=Logging");
         LOG_PRINTLN("==================================================================\n");
 
         sound.resetPeriodicStats();

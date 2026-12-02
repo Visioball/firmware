@@ -93,7 +93,7 @@ bool BleController::begin(bool chargingAvailable, bool charging) {
         const SoundEffectType type = sound_.getEffectType(i);
         modes[i] = {static_cast<uint8_t>(i), sound_.getEffectName(i),
                     type == SoundEffectType::SoundFont ? "sf2" :
-                    type == SoundEffectType::WavDSP ? "wav" : "synth"};
+                    type == SoundEffectType::WAV ? "wav" : "synth"};
     }
     if (!publishAudioCatalog(modes, count)) {
         LOG_PRINTLN("[SYSTEM] Cannot publish audio catalog; tasks were not started");

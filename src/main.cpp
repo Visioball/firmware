@@ -70,13 +70,13 @@ LEDOutput lightOutput(strip);
 Orientation orientationEstimate;
 Spatial spatial(orientationEstimate);
 Motion motion(sensor, orientationEstimate);
-Light light(lightOutput, spatial, ACTIVE_LED_COUNT);
+Light light(lightOutput, spatial, motion, ACTIVE_LED_COUNT);
 
 #ifdef VISIOBALL_BMI270
 I2sOutput audioOutput;
 Sound sound(audioOutput);
 volatile uint32_t hardwareIsrCounter = 0;
-DebugLogger debug(sound, sensor, hardwareIsrCounter);
+DebugLogger debug(sound, sensor, motion, hardwareIsrCounter);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
 DevKitBatteryLevelMeter batteryLevelMeter(Config::Pins::BATTERY_ADC);
 Energy energy(batteryLevelMeter);
@@ -97,19 +97,36 @@ uint32_t lastPrintTime = 0;
 Ball ball(motion, light, sound);
 
 #ifdef VISIOBALL_BMI270
-void updateAudioMotion(const Bmi270AudioSample& sample, uint32_t now, int64_t measurementStartUs) {
-  float rollingSpeed = 0.0f;
+void updateAudioMotion(uint32_t now, int64_t measurementStartUs) {
+  const MotionState &state = motion.state();
   static bool rollingSpeedUnavailable = false;
-  if (!motion.getRollingSpeed(rollingSpeed)) {
+  static bool linearAccelerationUnavailable = false;
+  static bool angularSpeedUnavailable = false;
+  if (!state.angularSpeedValid) {
+    if (!angularSpeedUnavailable) {
+      LOG_PRINTLN("[MOTION] Angular speed unavailable; synth uses stationary speed.");
+      angularSpeedUnavailable = true;
+    }
+  } else {
+    angularSpeedUnavailable = false;
+  }
+  if (!state.rollingSpeedValid) {
     if (!rollingSpeedUnavailable) {
-      LOG_PRINTLN("[MOTION] Rolling speed unavailable; WAV playback at normal speed.");
+      LOG_PRINTLN("[MOTION] Rolling speed unavailable; audio uses stationary speed.");
       rollingSpeedUnavailable = true;
     }
   } else {
     rollingSpeedUnavailable = false;
   }
-  sound.updateMotion(sample.angularSpeed, sample.roll, sample.pitch, rollingSpeed, now,
-                     measurementStartUs);
+  if (!state.linearAccelerationValid) {
+    if (!linearAccelerationUnavailable) {
+      LOG_PRINTLN("[MOTION] Linear acceleration unavailable; SF2 uses rolling speed only.");
+      linearAccelerationUnavailable = true;
+    }
+  } else {
+    linearAccelerationUnavailable = false;
+  }
+  sound.updateMotion(state, now, measurementStartUs);
 }
 #endif
 
@@ -119,7 +136,7 @@ bool updateBall() {
   const bool motionUpdated = ball.updateMotion();
   const int64_t motionReadyUs = startUs ? esp_timer_get_time() : 0;
   if (motionUpdated) {
-    updateAudioMotion(sensor.audioSample(), millis(), startUs);
+    updateAudioMotion(millis(), startUs);
     const int64_t audioReadyUs = startUs ? esp_timer_get_time() : 0;
     const bool actuatorsUpdated = ball.updateActuators();
     if (startUs) {

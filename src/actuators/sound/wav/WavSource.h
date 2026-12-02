@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-#include "../../SerialLogging.h"
+#include "../../../SerialLogging.h"
 #include <esp_heap_caps.h>
 #include <LittleFS.h>
 

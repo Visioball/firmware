@@ -46,7 +46,6 @@ bool Bmi270Sensor::begin() {
     sensorConnected = true;
     LOG_PRINTLN("[BMI270] Connected; gyroscope range +/-2000 deg/s");
     calibrateGyro();
-    captureReferenceOrientation();
     if (!configureMotionInterrupt()) {
         sensorConnected = false;
         return false;
@@ -71,55 +70,24 @@ bool Bmi270Sensor::update() {
         }
     }
 
-    float gyroX = 0.0f;
-    float gyroY = 0.0f;
-    float gyroZ = 0.0f;
-
     if (bmi.getSensorData() != BMI2_OK) return false;
-    {
-        gyroX = bmi.data.gyroX * DEG_TO_RAD - biasX;
-        gyroY = bmi.data.gyroY * DEG_TO_RAD - biasY;
-        gyroZ = bmi.data.gyroZ * DEG_TO_RAD - biasZ;
-        currentSample.gyroX = gyroX * RAD_TO_DEG;
-        currentSample.gyroY = gyroY * RAD_TO_DEG;
-        currentSample.gyroZ = gyroZ * RAD_TO_DEG;
-
-        currentSample.accelX = bmi.data.accelX;
-        currentSample.accelY = bmi.data.accelY;
-        currentSample.accelZ = bmi.data.accelZ;
-
-        float roll = atan2f(currentSample.accelY, currentSample.accelZ) * RAD_TO_DEG;
-        float pitch = atan2f(-currentSample.accelX,
-                             sqrtf(currentSample.accelY * currentSample.accelY +
-                                   currentSample.accelZ * currentSample.accelZ)) * RAD_TO_DEG;
-        const float alpha = Config::Motion::AUDIO_SMOOTHING;
-        smoothRoll = (1.0f - alpha) * smoothRoll + alpha * roll;
-        smoothPitch = (1.0f - alpha) * smoothPitch + alpha * pitch;
-        currentSample.roll = smoothRoll - rollReference;
-        currentSample.pitch = smoothPitch - pitchReference;
-    }
-
-    float gyroMagnitude = sqrtf(gyroX * gyroX + gyroY * gyroY + gyroZ * gyroZ);
-    smoothGyro += Config::Motion::AUDIO_SMOOTHING * (gyroMagnitude - smoothGyro);
-    currentSample.angularSpeed = smoothGyro;
-    currentSample.angularVelocityZ = gyroZ;
+    currentSample.gyroscope = {
+        (bmi.data.gyroX * DEG_TO_RAD - biasX) * RAD_TO_DEG,
+        (bmi.data.gyroY * DEG_TO_RAD - biasY) * RAD_TO_DEG,
+        (bmi.data.gyroZ * DEG_TO_RAD - biasZ) * RAD_TO_DEG};
+    currentSample.acceleration = {bmi.data.accelX, bmi.data.accelY, bmi.data.accelZ};
+    currentSample.timestampMs = millis();
     return true;
 }
 
 bool Bmi270Sensor::read(MotionSample& sample) {
     if (!update()) return false;
-    sample.acceleration = {currentSample.accelX, currentSample.accelY, currentSample.accelZ};
-    sample.gyroscope = {currentSample.gyroX, currentSample.gyroY, currentSample.gyroZ};
-    sample.timestampMs = millis();
+    sample = currentSample;
     return true;
 }
 
 bool Bmi270Sensor::connected() const {
     return sensorConnected;
-}
-
-const Bmi270AudioSample& Bmi270Sensor::audioSample() const {
-    return currentSample;
 }
 
 void Bmi270Sensor::beginDataReadyMeasurement() {
@@ -163,29 +131,6 @@ void Bmi270Sensor::calibrateGyro() {
     biasX = sumX / SAMPLE_COUNT;
     biasY = sumY / SAMPLE_COUNT;
     biasZ = sumZ / SAMPLE_COUNT;
-}
-
-void Bmi270Sensor::captureReferenceOrientation() {
-    float axSum = 0.0f;
-    float aySum = 0.0f;
-    float azSum = 0.0f;
-
-    for (int i = 0; i < 50; i++) {
-        bmi.getSensorData();
-        axSum += bmi.data.accelX;
-        aySum += bmi.data.accelY;
-        azSum += bmi.data.accelZ;
-        delay(5);
-    }
-
-    float accelX = axSum / 50.0f;
-    float accelY = aySum / 50.0f;
-    float accelZ = azSum / 50.0f;
-    rollReference = atan2f(accelY, accelZ) * RAD_TO_DEG;
-    pitchReference = atan2f(-accelX, sqrtf(accelY * accelY + accelZ * accelZ)) * RAD_TO_DEG;
-    smoothRoll = rollReference;
-    smoothPitch = pitchReference;
-    LOG_PRINTF("[BMI270] Tilt 0-point: roll=%.1f pitch=%.1f deg\n", rollReference, pitchReference);
 }
 
 bool Bmi270Sensor::configureMotionInterrupt() {

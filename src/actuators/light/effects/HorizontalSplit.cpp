@@ -15,7 +15,7 @@ HorizontalSplit::HorizontalSplit(const Color &topColor,
                                  const Color &bottomColor)
     : topColor_(topColor), bottomColor_(bottomColor) {}
 
-bool HorizontalSplit::update(LED &led, const Spatial &spatial) const {
+bool HorizontalSplit::update(LED &led, const Spatial &spatial, const MotionState &) const {
   float up;
   if (!led.hasPosition || !spatial.getUpValue(led.position, up)) {
     return false;

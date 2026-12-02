@@ -4,7 +4,7 @@
 class Synth final : public ISoundEffect {
 public:
     SoundEffectType type() const override { return SoundEffectType::Synth; }
-    void update(float angularSpeed, float roll, float pitch) override;
+    void update(const MotionState &motion) override;
     void render(float* output, int sampleCount, float sampleRate, float volume) override;
     float frequency() const;
 

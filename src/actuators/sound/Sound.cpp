@@ -59,18 +59,18 @@ bool Sound::init(const char* wavPath, int blockSize) {
         LOG_PRINTLN("[SOUND] Unable to allocate renderer resources");
         return false;
     }
-    if (!wavDsp.initialize(wavPath)) {
+    if (!wav.initialize(wavPath)) {
         LOG_PRINTLN("[SOUND] Unable to load WAV source");
         return false;
     }
-    wavDsp.scanFiles();
-    for (int i = 0; i < wavDsp.count(); ++i) {
-        if (strcmp(wavDsp.path(i), wavPath) == 0) {
+    wav.scanFiles();
+    for (int i = 0; i < wav.count(); ++i) {
+        if (strcmp(wav.path(i), wavPath) == 0) {
             selectedWav = i;
             wavLoaded = true;
         }
     }
-    stats.sampleRate = wavDsp.sampleRate();
+    stats.sampleRate = wav.sampleRate();
     stats.blockSize = currentBlockSize;
     stats.idealBlockTimeUs = static_cast<int64_t>(currentBlockSize * 1000000.0f / stats.sampleRate);
     if (!output.begin(static_cast<uint32_t>(stats.sampleRate), currentBlockSize)) return false;
@@ -123,7 +123,7 @@ bool Sound::selectSoundFontIndex(int index) {
     activeEffect = nullptr;
     currentMode = SoundEffectType::Silent;
     selectedEffectIndex = -1;
-    wavDsp.unload();
+    wav.unload();
     wavLoaded = false;
     const bool selected = soundFont.select(index);
     soundFontLoaded = selected;
@@ -133,20 +133,20 @@ bool Sound::selectSoundFontIndex(int index) {
     return selected;
 }
 
-int Sound::getEffectCount() const { return getSoundFontCount() + wavDsp.count() + 1; }
+int Sound::getEffectCount() const { return getSoundFontCount() + wav.count() + 1; }
 
 const char* Sound::getEffectName(int index) const {
     const int count = getSoundFontCount();
     if (index < 0 || index >= getEffectCount()) return "";
     if (index < count) return soundFont.name(index);
-    if (index < count + wavDsp.count()) return wavDsp.name(index - count);
+    if (index < count + wav.count()) return wav.name(index - count);
     return "Synth";
 }
 
 SoundEffectType Sound::getEffectType(int index) const {
     if (index < 0 || index >= getEffectCount()) return SoundEffectType::Silent;
     if (index < getSoundFontCount()) return SoundEffectType::SoundFont;
-    if (index < getSoundFontCount() + wavDsp.count()) return SoundEffectType::WavDSP;
+    if (index < getSoundFontCount() + wav.count()) return SoundEffectType::WAV;
     return SoundEffectType::Synth;
 }
 
@@ -156,7 +156,7 @@ bool Sound::selectEffectIndex(int index) {
     if (index < count) {
         if (!selectSoundFontIndex(index)) return false;
         setEffectType(SoundEffectType::SoundFont);
-    } else if (index < count + wavDsp.count()) {
+    } else if (index < count + wav.count()) {
         const int wavIndex = index - count;
         xSemaphoreTake(effectMutex, portMAX_DELAY);
         activeEffect = nullptr;
@@ -166,16 +166,16 @@ bool Sound::selectEffectIndex(int index) {
         soundFontLoaded = false;
         if (!wavLoaded || selectedWav != wavIndex) {
             selectedWav = wavIndex;
-            wavLoaded = wavDsp.initialize(wavDsp.path(selectedWav), stats.sampleRate);
+            wavLoaded = wav.initialize(wav.path(selectedWav), stats.sampleRate);
         } else {
-            wavDsp.restart(stats.sampleRate);
+            wav.restart(stats.sampleRate);
         }
         if (!wavLoaded) {
-            LOG_PRINTF("[SOUND] Failed to load WAV: %s\n", wavDsp.path(selectedWav));
+            LOG_PRINTF("[SOUND] Failed to load WAV: %s\n", wav.path(selectedWav));
         }
         xSemaphoreGive(effectMutex);
         if (!wavLoaded) return false;
-        setEffectType(SoundEffectType::WavDSP);
+        setEffectType(SoundEffectType::WAV);
     } else {
         setEffectType(SoundEffectType::Synth);
     }
@@ -202,11 +202,12 @@ void Sound::triggerMotionInterrupt(int64_t timestamp) {
     if (audioTaskHandle) vTaskNotifyGiveFromISR(audioTaskHandle, nullptr);
 }
 
-void Sound::updateMotion(float movement, float roll, float pitch, float rollingSpeed, uint32_t now,
-                         int64_t measurementStartUs) {
+void Sound::updateMotion(const MotionState &motion, uint32_t now, int64_t measurementStartUs) {
     xSemaphoreTake(effectMutex, portMAX_DELAY);
-    wavDsp.setRollingSpeed(rollingSpeed);
-    if (activeEffect) activeEffect->update(movement, roll, pitch);
+    wav.update(motion);
+    soundFont.update(motion);
+    if (activeEffect && activeEffect != &wav && activeEffect != &soundFont)
+        activeEffect->update(motion);
     if (measurementStartUs) {
         taskENTER_CRITICAL(&statsMux);
         if (chainMeasurementActive) {
@@ -217,7 +218,7 @@ void Sound::updateMotion(float movement, float roll, float pitch, float rollingS
     }
     xSemaphoreGive(effectMutex);
 
-    if (movement > Config::Motion::STATIONARY_THRESHOLD) {
+    if (motion.angularMoving) {
         lastMotionTime = now;
     } else if (now - lastMotionTime >= 300 && now - lastHeartbeatCycleTime >= 1000) {
         lastHeartbeatCycleTime = now;
@@ -243,7 +244,8 @@ AudioChainStats Sound::endChainMeasurement() {
 
 void Sound::resetRollingSpeed() {
     xSemaphoreTake(effectMutex, portMAX_DELAY);
-    wavDsp.setRollingSpeed(0.0f);
+    wav.update(MotionState{});
+    soundFont.resetMotion();
     xSemaphoreGive(effectMutex);
 }
 
@@ -272,8 +274,8 @@ void Sound::setMasterVolume(float percent) {
 
 float Sound::getMasterVolume() const { return masterVolume * 100.0f; }
 SoundEffectType Sound::getEffectType() const { return currentMode; }
-const char* Sound::getWavStorage() const { return wavDsp.storageType(); }
-const char* Sound::getWavLoadLog() const { return wavDsp.loadLog(); }
+const char* Sound::getWavStorage() const { return wav.storageType(); }
+const char* Sound::getWavLoadLog() const { return wav.loadLog(); }
 int Sound::getBlockSize() const { return currentBlockSize; }
 
 float Sound::getSynthFrequency() const {
@@ -289,7 +291,7 @@ void Sound::setEffect(ISoundEffect& effect) {
     currentMode = effect.type();
     switch (effect.type()) {
     case SoundEffectType::SoundFont: selectedEffectIndex = selectedSoundFont; break;
-    case SoundEffectType::WavDSP: selectedEffectIndex = getSoundFontCount() + selectedWav; break;
+    case SoundEffectType::WAV: selectedEffectIndex = getSoundFontCount() + selectedWav; break;
     case SoundEffectType::Synth: selectedEffectIndex = getEffectCount() - 1; break;
     default: selectedEffectIndex = -1; break;
     }
@@ -307,13 +309,13 @@ void Sound::setEffectType(SoundEffectType type) {
         }
         setEffect(soundFont);
         break;
-    case SoundEffectType::WavDSP:
+    case SoundEffectType::WAV:
         if (!wavLoaded) {
             if (!selectEffectIndex(getSoundFontCount() + selectedWav)) {
                 LOG_PRINTLN("[SOUND] WAV selection failed");
             }
         } else {
-            setEffect(wavDsp);
+            setEffect(wav);
         }
         break;
     case SoundEffectType::Synth: setEffect(synth); break;
@@ -381,13 +383,7 @@ void Sound::renderTaskLoop() {
         const int64_t duration = blockEnd - blockStart;
         int peak = 0;
         int64_t sum = 0;
-        for (int i = 0; i < count; ++i) {
-            pcm[i] = static_cast<int16_t>(constrain(
-                blockBuffer[i] * Config::Sound::OUTPUT_GAIN * 32767.0f, -32768.0f, 32767.0f));
-            const int magnitude = std::abs(static_cast<int>(pcm[i]));
-            peak = max(peak, magnitude);
-            sum += magnitude;
-        }
+        DSP::toPcm(blockBuffer, pcm, count, Config::Sound::OUTPUT_GAIN, peak, sum);
         size_t bytesWritten = 0;
         const bool writeSucceeded = output.write(pcm, count, speakers, bytesWritten);
         const int64_t writeReturned = measurementStartUs ? esp_timer_get_time() : 0;

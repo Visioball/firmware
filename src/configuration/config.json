@@ -27,16 +27,18 @@
     "defaultVolume": 1,
     "maxVolume": 100,
     "outputGain": 1.9952623,
-    "defaultBlockSize": 128,
-    "wavMaxRollingSpeed": 24.0
+    "defaultBlockSize": 128
   },
   "light": { "secondOutputEnabled": false },
   "system": { "taskDelayMs": 1 },
   "motion": {
     "motionGain": 180.0,
     "stationaryThreshold": 0.4,
-    "audioSmoothing": 0.5,
-    "rollingSmoothing": 0.5
+    "angularSmoothing": 0.5,
+    "rollingSmoothing": 0.5,
+    "maxRollingSpeed": 24.0,
+    "accelDeadband": 0.06,
+    "maxLinearAccel": 0.6
   },
   "energy": {
     "inactivityMs": 60000,

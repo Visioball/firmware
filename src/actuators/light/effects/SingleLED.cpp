@@ -6,7 +6,7 @@
 SingleLED::SingleLED(const Vector3 *positions, size_t count, const Color &color)
     : positions_(positions), count_(count), color_(color) {}
 
-bool SingleLED::update(LED &led, const Spatial &spatial) const {
+bool SingleLED::update(LED &led, const Spatial &spatial, const MotionState &) const {
   if (positions_ == nullptr || count_ == 0 || !led.hasPosition ||
       led.id >= count_) {
     return false;

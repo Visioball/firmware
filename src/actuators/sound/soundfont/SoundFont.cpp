@@ -1,5 +1,5 @@
 #include "SoundFont.h"
-#include "../../SerialLogging.h"
+#include "../../../SerialLogging.h"
 #include <math.h>
 #include <string.h>
 
@@ -53,91 +53,8 @@ bool SoundFont::select(int index) {
     return load(soundFontPaths[index]);
 }
 
-void SoundFont::update(float movement, float roll, float) {
-    const float level = constrain(max(0.0f, movement - 0.4f) / 8.0f, 0.0f, 1.0f);
-    setMotionLevel(level);
-    setTempo(1.0f + 14.0f * level);
-    setPitch(powf(2.0f, constrain(roll / 45.0f, -1.0f, 1.0f)));
-}
-
 void SoundFont::render(float* output, int count, float outputRate, float volume) {
-    if (isBusyLoading || !sampleData || zoneCount == 0) return;
-    currentSampleRate = outputRate;
-    masterFilter.setSampleRate(outputRate);
-
-    for (int sample = 0; sample < count; sample++) {
-        if (motionLevel > 0.02f) {
-            if (samplesUntilNextNote == 0) {
-                playNextMotionNote();
-                samplesUntilNextNote = (uint32_t)(outputRate * 0.45f / tempo);
-                if (samplesUntilNextNote < 1000) samplesUntilNextNote = 1000;
-            }
-            if (samplesUntilNextNote > 0) samplesUntilNextNote--;
-        }
-
-        float mix = 0.0f;
-        for (int voiceIndex = 0; voiceIndex < MAX_VOICES; voiceIndex++) {
-            SoundFontVoice& voice = voices[voiceIndex];
-            if (!voice.active) continue;
-            voice.age++;
-
-            switch (voice.envState) {
-            case SoundFontVoice::ENV_ATTACK:
-                voice.envLevel += voice.attackStep;
-                if (voice.envLevel >= 1.0f) {
-                    voice.envLevel = 1.0f;
-                    voice.envState = voice.holdSamplesLeft > 0
-                        ? SoundFontVoice::ENV_HOLD : SoundFontVoice::ENV_DECAY;
-                }
-                break;
-            case SoundFontVoice::ENV_HOLD:
-                if (voice.holdSamplesLeft > 0) voice.holdSamplesLeft--;
-                else voice.envState = SoundFontVoice::ENV_DECAY;
-                break;
-            case SoundFontVoice::ENV_DECAY:
-                voice.envLevel *= voice.decayFactor;
-                if (voice.envLevel <= voice.sustainLevel) {
-                    voice.envLevel = voice.sustainLevel;
-                    if (voice.sustainLevel <= 0.001f) voice.envState = SoundFontVoice::ENV_RELEASE;
-                }
-                break;
-            case SoundFontVoice::ENV_SUSTAIN:
-                break;
-            case SoundFontVoice::ENV_RELEASE:
-                voice.envLevel *= voice.releaseFactor;
-                if (voice.envLevel <= 0.0005f) {
-                    voice.envLevel = 0.0f;
-                    voice.envState = SoundFontVoice::ENV_IDLE;
-                    voice.active = false;
-                    continue;
-                }
-                break;
-            default:
-                voice.active = false;
-                continue;
-            }
-
-            uint32_t sampleIndex = voice.sampleStart + (uint32_t)voice.samplePosition;
-            if (sampleIndex >= voice.sampleEnd) {
-                voice.active = false;
-                continue;
-            }
-
-            float fraction = (float)(voice.samplePosition - floor(voice.samplePosition));
-            int16_t sample0 = sampleData[sampleIndex];
-            int16_t sample1 = sampleIndex + 1 < voice.sampleEnd ? sampleData[sampleIndex + 1] : sample0;
-            float value = ((float)sample0 + fraction * (float)(sample1 - sample0)) / 32768.0f;
-            mix += voice.filter.process(value) * voice.envLevel * voice.voiceGain;
-
-            voice.samplePosition += voice.pitchRatio;
-            if (voice.loopMode == 1 && voice.sampleStart + (uint32_t)voice.samplePosition >= voice.loopEnd) {
-                voice.samplePosition -= (double)(voice.loopEnd - voice.loopStart);
-            } else if (voice.sampleStart + (uint32_t)voice.samplePosition >= voice.sampleEnd) {
-                voice.active = false;
-            }
-        }
-        output[sample] += masterFilter.process(mix) * volume;
-    }
+    DSP::renderSoundFont(*this, output, count, outputRate, volume);
 }
 
 size_t SoundFont::findChunk(const char* name, size_t startOffset) const {
@@ -350,17 +267,4 @@ int SoundFont::allocateVoice() {
         }
     }
     return bestIndex >= 0 ? bestIndex : 0;
-}
-
-void SoundFont::playNextMotionNote() {
-    static const int notes[] = { 48, 52, 55, 57, 60, 64, 67, 69, 72, 76, 79, 81, 84 };
-    static constexpr int NOTE_COUNT = sizeof(notes) / sizeof(notes[0]);
-    static int noteStep = 0;
-    int pitchOffset = (int)roundf(log2f(pitch) * 12.0f);
-    int note = constrain(notes[(noteStep++) % NOTE_COUNT] + pitchOffset, 36, 96);
-    noteOn(note, velocity);
-}
-
-int SoundFont::currentMidi() const {
-    return constrain(60 + (int)roundf(log2f(pitch) * 12.0f), 36, 96);
 }
