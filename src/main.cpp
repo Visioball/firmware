@@ -1,5 +1,4 @@
 #include <Arduino.h>
-#include <math.h>
 
 #include "Ball.h"
 #include "actuators/light/LEDPositions.h"
@@ -34,7 +33,7 @@ constexpr int SCL_PIN = 17;
 constexpr uint8_t LED_PIN = 18;
 constexpr uint8_t IMU_ADDRESS = 0x68;
 constexpr uint32_t SAMPLE_INTERVAL_MS = 10;
-constexpr uint32_t PRINT_INTERVAL_MS = 250;
+constexpr uint32_t UPDATE_FAILURE_DELAY_MS = 250;
 constexpr size_t ACTIVE_LED_COUNT = LED_POSITION_COUNT;
 const Vector3 *const ACTIVE_LED_POSITIONS = LED_POSITIONS;
 MPU9250Sensor sensor(Wire, IMU_ADDRESS);
@@ -62,7 +61,6 @@ public:
 };
 DisabledAudio sound;
 uint32_t lastSampleTime = 0;
-uint32_t lastPrintTime = 0;
 #endif
 
 Ball ball(motion, light, sound);
@@ -203,7 +201,6 @@ void setup() {
 #else
   Serial.println("MPU9250 ready.");
   lastSampleTime = millis();
-  lastPrintTime = lastSampleTime;
 #endif
 }
 
@@ -218,34 +215,8 @@ void loop() {
   }
   lastSampleTime = now;
   if (!updateBall()) {
-    delay(PRINT_INTERVAL_MS);
+    delay(UPDATE_FAILURE_DELAY_MS);
     return;
   }
-  if (static_cast<uint32_t>(now - lastPrintTime) < PRINT_INTERVAL_MS) return;
-  lastPrintTime = now;
-  const Vector3 &acceleration = motion.getAccelerationValue();
-  const Vector3 &gyroscope = motion.getGyroscopeValue();
-  const float magnitude = sqrtf(acceleration.x * acceleration.x +
-                                acceleration.y * acceleration.y +
-                                acceleration.z * acceleration.z);
-  Serial.printf("Accel (g): X % .3f Y % .3f Z % .3f | "
-                "Gyro (deg/s): X % .2f Y % .2f Z % .2f",
-                acceleration.x, acceleration.y, acceleration.z,
-                gyroscope.x, gyroscope.y, gyroscope.z);
-  if (magnitude > 0.0f) {
-    Serial.printf(" | Accel direction: X % .3f Y % .3f Z % .3f",
-                  acceleration.x / magnitude, acceleration.y / magnitude,
-                  acceleration.z / magnitude);
-  } else {
-    Serial.print(" | Accel direction unavailable");
-  }
-  Quaternion orientation;
-  if (orientationEstimate.getOrientation(orientation)) {
-    Serial.printf(" | Orientation (w,x,y,z): %.3f %.3f %.3f %.3f",
-                  orientation.w, orientation.x, orientation.y, orientation.z);
-  } else {
-    Serial.print(" | Orientation unavailable");
-  }
-  Serial.println();
 #endif
 }

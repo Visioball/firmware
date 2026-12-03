@@ -11,8 +11,10 @@
 #include "actuators/light/effects/HorizontalSplit.h"
 #include "actuators/light/effects/SingleLED.h"
 #include "actuators/light/effects/Solid.h"
-#include "interfaces/IActuator.h"
+#include "interfaces/IMotion.h"
 #include "interfaces/IMotionSensor.h"
+#include "interfaces/ISound.h"
+#include "motion/Motion.h"
 
 class FakeLightOutput : public ILightOutput {
 public:
@@ -35,8 +37,8 @@ public:
   int showCount = 0;
 };
 
-// The firmware sound engine needs ESP32 hardware; Ball only needs IActuator.
-class FakeSoundActuator : public IActuator {
+// The firmware sound engine needs ESP32 hardware; Ball only needs ISound.
+class FakeSoundActuator : public ISound {
 public:
   bool update() override {
     ++updateCount;
@@ -44,6 +46,23 @@ public:
   }
   int updateCount = 0;
   bool succeeds = true;
+};
+
+class FakeMotion : public IMotion {
+public:
+  bool begin() override {
+    ++beginCount;
+    return beginSucceeds;
+  }
+  bool update() override {
+    ++updateCount;
+    return updateSucceeds;
+  }
+
+  int beginCount = 0;
+  int updateCount = 0;
+  bool beginSucceeds = true;
+  bool updateSucceeds = true;
 };
 
 class FakeMotionSensor : public IMotionSensor {
@@ -90,10 +109,10 @@ int main() {
   assert(!spatial.getWorldPosition(position, world));
   assert(ball.begin());
   assert(ball.update());
-  assert(ball.motion().getAccelerationValue().x == 0.1f);
-  assert(ball.motion().getAccelerationValue().y == 0.2f);
-  assert(ball.motion().getAccelerationValue().z == 0.9f);
-  assert(ball.motion().getGyroscopeValue().x == 1.0f);
+  assert(motion.getAccelerationValue().x == 0.1f);
+  assert(motion.getAccelerationValue().y == 0.2f);
+  assert(motion.getAccelerationValue().z == 0.9f);
+  assert(motion.getGyroscopeValue().x == 1.0f);
   assert(output.showCount == 1);
   output.showCount = 0;
   assert(orientationEstimate.getOrientation(orientation));
@@ -375,4 +394,25 @@ int main() {
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i < 9 ? 255 : 0));
   }
+
+  FakeMotion fakeMotion;
+  Ball fakeBall(fakeMotion, mappedLight, sound);
+  fakeMotion.beginSucceeds = false;
+  assert(!fakeBall.begin());
+  fakeMotion.beginSucceeds = true;
+  assert(fakeBall.begin());
+  assert(fakeMotion.beginCount == 2);
+
+  fakeMotion.updateSucceeds = false;
+  sound.updateCount = 0;
+  const int showsBeforeFailedMotion = mappedOutput.showCount;
+  assert(!fakeBall.update());
+  assert(fakeMotion.updateCount == 1);
+  assert(mappedOutput.showCount == showsBeforeFailedMotion);
+  assert(sound.updateCount == 0);
+
+  fakeMotion.updateSucceeds = true;
+  assert(fakeBall.update());
+  assert(fakeMotion.updateCount == 2);
+  assert(sound.updateCount == 1);
 }

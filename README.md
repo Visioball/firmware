@@ -67,9 +67,10 @@ ground.
 The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
 `Spotifyle` sound effect in the diagram is implemented as `WavDSP`.
 
-- `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `Motion` and the
-  `IActuator`s for light and sound.
-- `src/interfaces/`: `IActuator` and the light and sound effect/output interfaces.
+- `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `IMotion`, `ILight`,
+  and `ISound` updates.
+- `src/interfaces/`: the motion, light, and sound actuator, effect, and
+  output interfaces.
 - `src/actuators/light/`: `Light` (72 `LED`s), `Color`, `LightEffectType`,
   the `NeoPixelOutput` adapter and the LED test mapping in
   `LEDPositions.h`; concrete effects (`Solid`, `HorizontalSplit`,
@@ -87,17 +88,22 @@ The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
   configuration, BLE transport and diagnostic logging (XIAO only).
 - `src/main.cpp`: initializes the board-specific hardware and connects a
   shared `Orientation` to `Motion` and `Spatial`, and `Motion`, `Light`,
-  and the sound actuator to `Ball`.
+  and `Sound` (or `DisabledAudio`) to `Ball`.
 - `test/architecture/`: hardware-independent C++ checks with fake
-  output, sensor and sound actuator.
+  output, sensor, and sound interface implementations.
 
 The per-board source selection is done with `build_src_filter` in
 `platformio.ini`; headers shared by both boards must stay free of
 board-specific dependencies.
 
-`Ball` holds references to `Motion`, `Light`, and the sound `IActuator`. Its
-`update()` reads motion and then updates both actuators. `Light` contains up
-to **72 LEDs**, and `Sound` contains six speakers. The DevKit firmware configures
+`Ball` holds references to `IMotion`, `ILight`, and `ISound`; `Motion`
+implements `IMotion`. It is a small
+runtime coordinator, not the program-wide orchestrator: `main.cpp` owns
+hardware setup, configuration, audio tasks, and board-specific scheduling.
+`Ball::begin()` initializes motion, and `Ball::update()` updates motion first;
+if that succeeds, it updates both light and sound and reports their combined
+success. `Light` contains up to **72 LEDs**, and `Sound` contains six speakers.
+The DevKit firmware configures
 the 18-LED test setup and lights LEDs in red at 96/255 brightness. It starts
 with `HorizontalSplit` (upper half on) and alternates every ten seconds with
 `SingleLED` (the highest LED on). On the DevKit sound remains disabled.

@@ -8,9 +8,9 @@
 #include "SoundFont.h"
 #include "WavDSP.h"
 #include "Beep.h"
+#include "interfaces/ISound.h"
 #include "interfaces/ISoundOutput.h"
 #include "../../configuration/config.h"
-#include "../../interfaces/IActuator.h"
 
 struct BenchmarkStats {
     uint32_t triggerCount;
@@ -34,7 +34,7 @@ struct BenchmarkStats {
     int64_t idealBlockTimeUs;
 };
 
-class Sound final : public IActuator {
+class Sound final : public ISound {
 public:
     explicit Sound(ISoundOutput& output);
     ~Sound();
@@ -60,7 +60,7 @@ public:
     void updateMotion(float movement, float roll, float pitch);
     void triggerHeartbeat(float intensity = 0.5f);
     bool update() override;
-    void setEnabled(bool enabled) override { this->enabled = enabled; }
+    void setEnabled(bool enabled) { this->enabled = enabled; }
 
     void setEffect(ISoundEffect& effect);
     void setEffectType(SoundEffectType type);
