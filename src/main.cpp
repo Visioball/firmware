@@ -319,12 +319,9 @@ void loop() {
     delay(PRINT_INTERVAL_MS);
     return;
   }
-<<<<<<< HEAD
-=======
   if (!SerialLogging::enabled()) return;
   if (static_cast<uint32_t>(now - lastPrintTime) < PRINT_INTERVAL_MS) return;
   lastPrintTime = now;
   DebugLogger::printMotion(motion, orientationEstimate);
->>>>>>> cdb10c6fb85bf8418084be3b685c83c60edf6bd9
 #endif
 }
