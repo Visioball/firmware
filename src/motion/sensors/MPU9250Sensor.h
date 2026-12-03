@@ -11,6 +11,7 @@ public:
 
   bool begin() override;
   bool read(MotionSample &sample) override;
+  bool clearMotionInterrupt() override;
 
 private:
   MPU9250_WE imu_;

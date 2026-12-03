@@ -17,4 +17,5 @@ public:
   virtual ~IMotionSensor() = default;
   virtual bool begin() = 0;
   virtual bool read(MotionSample &sample) = 0;
+  virtual bool clearMotionInterrupt() = 0;
 };

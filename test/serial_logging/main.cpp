@@ -11,6 +11,7 @@ public:
         sample.gyroscope = {1.0f, 2.0f, 3.0f};
         return true;
     }
+    bool clearMotionInterrupt() override { return false; }
 };
 
 int main() {

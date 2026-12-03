@@ -21,6 +21,8 @@ bool Motion::begin() {
   return sensor_.begin();
 }
 
+bool Motion::clearMotionInterrupt() { return sensor_.clearMotionInterrupt(); }
+
 bool Motion::update() {
   MotionSample sample;
   if (!sensor_.read(sample)) {

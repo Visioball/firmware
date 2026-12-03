@@ -3,7 +3,7 @@
 #include "BatteryLevelMeter.h"
 #include "../configuration/config.h"
 
-class IMotionInterrupt;
+class IMotion;
 
 enum class MotionInterruptResult { Unchanged, Fault, Restored };
 
@@ -30,7 +30,7 @@ public:
   void recordActivity(uint32_t now);
   bool shouldSleep(uint32_t now) const;
   void beginMotionMonitoring(uint32_t now, uint32_t interruptCount);
-  MotionInterruptResult updateMotionInterrupt(IMotionInterrupt &source, uint32_t interruptCount,
+  MotionInterruptResult updateMotionInterrupt(IMotion &source, uint32_t interruptCount,
                                                bool pinHigh, uint32_t now);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   bool enterDeepSleep(uint8_t wakePin);
