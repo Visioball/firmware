@@ -1,34 +1,46 @@
 #include "ble.h"
+#include "debug/SerialLogging.h"
+#include "../light/Light.h"
+#include "../sound/Sound.h"
+#include "../energy/Energy.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
 #include <BLE2902.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
-
-#define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
-#define CHARACTERISTIC_UUID "beb5483e-36e1-4688-b7f5-ea07361b26a8"
-#define BAT_UUID            "a1b2c3d4-1111-2222-3333-abcdefabcdef"
+#include <ArduinoJson.h>
 
 static BLEServer* bleServer = nullptr;
 static BLECharacteristic* mainChar = nullptr;
 static BLECharacteristic* batChar = nullptr;
+static BLECharacteristic* statusChar = nullptr;
+static BLECharacteristic* audioCatalogChar = nullptr;
+static std::array<uint8_t, 6> lastStatus{};
 static float receivedVolume = 5.0f;
 
 namespace {
 constexpr size_t MAX_CONFIGURATION_BYTES = 1024;
 constexpr uint32_t CONFIGURATION_TIMEOUT_MS = 5000;
+constexpr uint32_t MANUAL_DISCONNECT_WINDOW_MS = 15000;
 QueueHandle_t configurationQueue = nullptr;
 String configurationBuffer;
 uint32_t lastConfigurationChunkAt = 0;
 ConfigurationParser configurationParser;
+portMUX_TYPE linkMux = portMUX_INITIALIZER_UNLOCKED;
+BleLinkState linkState = BleLinkState::Disconnected;
+bool manualDisconnectRequested = false;
+uint32_t manualDisconnectRequestedAt = 0;
+bool measuringBle = false;
+BleMeasurement bleMeasurement;
 
 bool queueConfiguration(const ConfigurationUpdate& update) {
     if (!configurationQueue || xQueueSend(configurationQueue, &update, 0) != pdTRUE) {
-        Serial.println("[BLE] Configuration queue full or unavailable");
+        LOG_PRINTLN("[BLE] Configuration queue full or unavailable");
         return false;
     }
     if (update.hasVolume) receivedVolume = update.volume;
@@ -38,7 +50,7 @@ bool queueConfiguration(const ConfigurationUpdate& update) {
 void receiveConfigurationChunk(const String& chunk) {
     if (configurationBuffer.length() + chunk.length() > MAX_CONFIGURATION_BYTES) {
         configurationBuffer = "";
-        Serial.println("[BLE] Configuration exceeds 1024 bytes");
+        LOG_PRINTLN("[BLE] Configuration exceeds 1024 bytes");
         return;
     }
     configurationBuffer += chunk;
@@ -50,39 +62,93 @@ void receiveConfigurationChunk(const String& chunk) {
     if (result == ConfigurationParseResult::Incomplete) return;
     configurationBuffer = "";
     if (result == ConfigurationParseResult::Invalid) {
-        Serial.println("[BLE] Invalid configuration");
+        LOG_PRINTLN("[BLE] Invalid configuration");
         return;
     }
     if (queueConfiguration(update)) {
-        Serial.println("[BLE] Configuration received");
+        LOG_PRINTLN("[BLE] Configuration received");
     }
 }
 }
 
-static int song = 0;
-static const int songAmount = 5;
-
-bool isPlayingBLE = true;
-bool isSleepingBLE = false;
-
-int GetCurrentSong() {
-    return song;
-}
+std::atomic<bool> isPlayingBLE{false};
 
 bool IsPlayingBLE() {
-    return isPlayingBLE;
+    return isPlayingBLE.load();
 }
 
 float GetReceivedVolume() {
     return receivedVolume;
 }
 
-bool receiveConfiguration(ConfigurationUpdate& update) {
-    return configurationQueue && xQueueReceive(configurationQueue, &update, 0) == pdTRUE;
+bool BleController::begin(bool chargingAvailable, bool charging) {
+    bleInit("Visioball", deviceStatus(chargingAvailable, charging));
+    CommunicationProtocol::AudioMode modes[CommunicationProtocol::MAX_AUDIO_MODES];
+    const int count = sound_.getEffectCount();
+    if (count > static_cast<int>(CommunicationProtocol::MAX_AUDIO_MODES)) {
+        LOG_PRINTLN("[SYSTEM] Too many audio modes for BLE catalog");
+        return false;
+    }
+    for (int i = 0; i < count; ++i) {
+        const SoundEffectType type = sound_.getEffectType(i);
+        modes[i] = {static_cast<uint8_t>(i), sound_.getEffectName(i),
+                    type == SoundEffectType::SoundFont ? "sf2" :
+                    type == SoundEffectType::WAV ? "wav" : "synth"};
+    }
+    if (!publishAudioCatalog(modes, count)) {
+        LOG_PRINTLN("[SYSTEM] Cannot publish audio catalog; tasks were not started");
+        return false;
+    }
+    return true;
 }
 
-bool IsSleepingBLE() {
-    return isSleepingBLE;
+void BleController::applyConfiguration() {
+    ConfigurationUpdate update;
+    while (receiveConfiguration(update)) {
+        if (update.hasAudioMode && !sound_.selectEffectIndex(update.audioModeIndex)) {
+            LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", update.audioModeIndex);
+        }
+        if (update.hasVolume) sound_.setMasterVolume(update.volume);
+        LightSettings settings = light_.settings();
+        if (update.hasLightStatus) settings.enabled = update.light.enabled;
+        if (update.hasLightIntensity) settings.intensity = update.light.intensity;
+        if (update.hasLightColor) {
+            settings.red = update.light.red;
+            settings.green = update.light.green;
+            settings.blue = update.light.blue;
+        }
+        if (update.hasLightStatus || update.hasLightIntensity || update.hasLightColor) {
+            light_.setSettings(settings);
+            light_.applySettings(bleLinkState() != BleLinkState::Disconnected);
+        }
+    }
+}
+
+void BleController::updateConnection(uint32_t now) {
+    const BleLinkState link = bleLinkState();
+    if (energy_.updateBleConnection(link == BleLinkState::Connected,
+                                    link == BleLinkState::Lost, now)) {
+        light_.applySettings(link != BleLinkState::Disconnected);
+    }
+}
+
+CommunicationProtocol::DeviceStatus BleController::deviceStatus(bool chargingAvailable, bool charging) {
+    CommunicationProtocol::DeviceStatus status;
+    status.lightEnabled = light_.settings().enabled;
+    status.lightIntensity = light_.settings().intensity;
+    status.audioPlaying = IsPlayingBLE();
+    status.audioVolume = static_cast<uint8_t>(std::round(sound_.getMasterVolume()));
+    status.batteryAvailable = energy_.getCachedBatteryLevel(status.batteryLevel, millis());
+    status.chargingAvailable = chargingAvailable;
+    status.charging = chargingAvailable && charging;
+    const int selectedMode = sound_.getEffectIndex();
+    status.audioModeIndex = selectedMode >= 0 ? static_cast<uint8_t>(selectedMode)
+                                            : CommunicationProtocol::NO_AUDIO_MODE;
+    return status;
+}
+
+bool receiveConfiguration(ConfigurationUpdate& update) {
+    return configurationQueue && xQueueReceive(configurationQueue, &update, 0) == pdTRUE;
 }
 
 void sendBattery(uint8_t percent) {
@@ -105,15 +171,38 @@ void SendCharging(bool charging) {
 
 class ServerCallbacks : public BLEServerCallbacks {
     void onConnect(BLEServer* server) override {
-        Serial.println("[BLE] Client connected");
+        portENTER_CRITICAL(&linkMux);
+        linkState = BleLinkState::Connected;
+        manualDisconnectRequested = false;
+        if (measuringBle) ++bleMeasurement.connections;
+        portEXIT_CRITICAL(&linkMux);
+        LOG_PRINTLN("[BLE] Client connected");
     }
 
     void onDisconnect(BLEServer* server) override {
+        const uint32_t now = millis();
+#if defined(CONFIG_BLUEDROID_ENABLED)
+        const bool anotherClientConnected = server->getConnectedCount() > 1;
+#else
+        const bool anotherClientConnected = server->getConnectedCount() > 0;
+#endif
+        portENTER_CRITICAL(&linkMux);
+        const bool manual = manualDisconnectRequested &&
+            static_cast<uint32_t>(now - manualDisconnectRequestedAt) <= MANUAL_DISCONNECT_WINDOW_MS;
+        manualDisconnectRequested = false;
+        linkState = anotherClientConnected ? BleLinkState::Connected :
+                    manual ? BleLinkState::Disconnected : BleLinkState::Lost;
+        if (measuringBle) {
+            ++bleMeasurement.disconnections;
+            if (!manual && !anotherClientConnected) ++bleMeasurement.unexpectedLosses;
+        }
+        portEXIT_CRITICAL(&linkMux);
+        if (manual && !anotherClientConnected) isPlayingBLE.store(false);
         configurationBuffer = "";
-        Serial.println("[BLE] Client disconnected");
+        LOG_PRINTF("[BLE] Client disconnected (%s)\n", manual ? "manual" : "unexpected");
         delay(100);
         server->getAdvertising()->start();
-        Serial.println("[BLE] Advertising restarted");
+        LOG_PRINTLN("[BLE] Advertising restarted");
     }
 };
 
@@ -124,7 +213,7 @@ class CharCallbacks : public BLECharacteristicCallbacks {
         if (configurationBuffer.length() &&
             millis() - lastConfigurationChunkAt > CONFIGURATION_TIMEOUT_MS) {
             configurationBuffer = "";
-            Serial.println("[BLE] Incomplete configuration timed out");
+            LOG_PRINTLN("[BLE] Incomplete configuration timed out");
         }
         if (configurationBuffer.length()) {
             receiveConfigurationChunk(value);
@@ -145,8 +234,9 @@ class CharCallbacks : public BLECharacteristicCallbacks {
             const char* number = value.c_str() + 5;
             char* end = nullptr;
             long modeIndex = std::strtol(number, &end, 10);
-            if (end == number || *end != '\0' || modeIndex < 0 || modeIndex > 17) {
-                Serial.println("[BLE] Invalid audio mode");
+            if (end == number || *end != '\0' || modeIndex < 0 ||
+                modeIndex >= static_cast<long>(CommunicationProtocol::MAX_AUDIO_MODES)) {
+                LOG_PRINTLN("[BLE] Invalid audio mode");
                 return;
             }
             ConfigurationUpdate update;
@@ -160,58 +250,74 @@ class CharCallbacks : public BLECharacteristicCallbacks {
             update.volume = std::strtof(number, &end);
             if (end == number || *end != '\0' || !std::isfinite(update.volume) ||
                 update.volume < 0.0f || update.volume > 100.0f) {
-                Serial.println("[BLE] Invalid volume");
+                LOG_PRINTLN("[BLE] Invalid volume");
                 return;
             }
             update.hasVolume = true;
             queueConfiguration(update);
-        } else if (value == "SLEEP") {
-            if (isSleepingBLE) return;
-            isSleepingBLE = true;
-            Serial.println("[CMD] SLEEP -> entering sleep mode");
-        } else if (value == "WAKE") {
-            if (!isSleepingBLE) return;
-            isSleepingBLE = false;
-            Serial.println("[CMD] WAKE -> waking up");
+        } else if (value == "DISCONNECT") {
+            const uint32_t now = millis();
+            portENTER_CRITICAL(&linkMux);
+            manualDisconnectRequested = true;
+            manualDisconnectRequestedAt = now;
+            portEXIT_CRITICAL(&linkMux);
+            LOG_PRINTLN("[CMD] Manual disconnect requested");
+        } else if (value == "CANCEL_DISCONNECT") {
+            portENTER_CRITICAL(&linkMux);
+            manualDisconnectRequested = false;
+            portEXIT_CRITICAL(&linkMux);
+            LOG_PRINTLN("[CMD] Manual disconnect cancelled");
+        } else if (value == "PING" || value == "PING_STOP") {
+            return;
         } else if (value == "PAUSE") {
-            if (!isPlayingBLE) return;
-            isPlayingBLE = false;
-            Serial.println("[CMD] PAUSE -> paused");
+            if (!isPlayingBLE.exchange(false)) return;
+            LOG_PRINTLN("[CMD] PAUSE -> paused");
         } else if (value == "PLAY") {
-            if (isPlayingBLE) return;
-            isPlayingBLE = true;
-            Serial.println("[CMD] PLAY -> playing");
-        } else if (value == "NEXT") {
-            song = (song + 1) % songAmount;
-            Serial.printf("[CMD] NEXT -> song %d\n", song);
-        } else if (value == "PREV") {
-            song = (song - 1 + songAmount) % songAmount;
-            Serial.printf("[CMD] PREV -> song %d\n", song);
-        } else if (value == "SONG1") {
-            song = 0;
-            Serial.println("[CMD] SONG1");
-        } else if (value == "SONG2") {
-            song = 1;
-            Serial.println("[CMD] SONG2");
-        } else if (value == "SONG3") {
-            song = 2;
-            Serial.println("[CMD] SONG3");
-        } else if (value == "SONG4") {
-            song = 3;
-            Serial.println("[CMD] SONG4");
-        } else if (value == "SONG5") {
-            song = 4;
-            Serial.println("[CMD] SONG5");
+            if (isPlayingBLE.exchange(true)) return;
+            LOG_PRINTLN("[CMD] PLAY -> playing");
         } else {
-            Serial.printf("[CMD] Unknown: %s\n", value.c_str());
+            LOG_PRINTF("[CMD] Unknown: %s\n", value.c_str());
         }
     }
 };
 
-void bleInit(const char* name) {
+void publishDeviceStatus(const CommunicationProtocol::DeviceStatus& status) {
+    if (!statusChar) return;
+    const auto encoded = CommunicationProtocol::encode(status);
+    if (encoded == lastStatus) return;
+    lastStatus = encoded;
+    statusChar->setValue(lastStatus.data(), lastStatus.size());
+    if (bleClientConnected()) statusChar->notify();
+}
+
+bool publishAudioCatalog(const CommunicationProtocol::AudioMode* modes, size_t count) {
+    if (!audioCatalogChar || !modes || count > CommunicationProtocol::MAX_AUDIO_MODES) {
+        LOG_PRINTLN("[BLE] Audio catalog unavailable or too large");
+        return false;
+    }
+    JsonDocument document;
+    document["version"] = CommunicationProtocol::AUDIO_CATALOG_VERSION;
+    JsonArray list = document["modes"].to<JsonArray>();
+    for (size_t i = 0; i < count; ++i) {
+        JsonObject entry = list.add<JsonObject>();
+        entry["index"] = modes[i].index;
+        entry["name"] = modes[i].name;
+        entry["type"] = modes[i].type;
+    }
+    if (measureJson(document) > CommunicationProtocol::MAX_AUDIO_CATALOG_BYTES) {
+        LOG_PRINTLN("[BLE] Audio catalog exceeds 512 bytes");
+        return false;
+    }
+    String json;
+    serializeJson(document, json);
+    audioCatalogChar->setValue(json);
+    return true;
+}
+
+void bleInit(const char* name, const CommunicationProtocol::DeviceStatus& initialStatus) {
     configurationQueue = xQueueCreate(8, sizeof(ConfigurationUpdate));
     if (!configurationQueue) {
-        Serial.println("[BLE] Cannot allocate configuration queue");
+        LOG_PRINTLN("[BLE] Cannot allocate configuration queue");
         return;
     }
     configurationBuffer.reserve(MAX_CONFIGURATION_BYTES);
@@ -222,15 +328,24 @@ void bleInit(const char* name) {
     bleServer = BLEDevice::createServer();
     bleServer->setCallbacks(new ServerCallbacks());
 
-    BLEService* service = bleServer->createService(SERVICE_UUID);
+    BLEService* service = bleServer->createService(CommunicationProtocol::SERVICE_UUID);
     mainChar = service->createCharacteristic(
-        CHARACTERISTIC_UUID,
+        CommunicationProtocol::COMMAND_UUID,
         BLECharacteristic::PROPERTY_WRITE
     );
     batChar = service->createCharacteristic(
-        BAT_UUID,
+        CommunicationProtocol::BATTERY_UUID,
         BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
     );
+    statusChar = service->createCharacteristic(
+        CommunicationProtocol::STATUS_UUID,
+        BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY
+    );
+    audioCatalogChar = service->createCharacteristic(
+        CommunicationProtocol::AUDIO_CATALOG_UUID,
+        BLECharacteristic::PROPERTY_READ
+    );
+    publishDeviceStatus(initialStatus);
 
     mainChar->setCallbacks(new CharCallbacks());
     mainChar->setValue("ACTIVE");
@@ -239,7 +354,7 @@ void bleInit(const char* name) {
     BLEAdvertising* advertising = bleServer->getAdvertising();
     BLEAdvertisementData advertisementData;
     advertisementData.setFlags(0x06);
-    advertisementData.setCompleteServices(BLEUUID(SERVICE_UUID));
+    advertisementData.setCompleteServices(BLEUUID(CommunicationProtocol::SERVICE_UUID));
     advertising->setAdvertisementData(advertisementData);
 
     BLEAdvertisementData scanResponseData;
@@ -250,7 +365,7 @@ void bleInit(const char* name) {
     advertising->setMinPreferred(0x12);
     advertising->start();
 
-    Serial.printf("[BLE] Advertising as '%s' with service %s\n", name, SERVICE_UUID);
+    LOG_PRINTF("[BLE] Advertising as '%s' with service %s\n", name, CommunicationProtocol::SERVICE_UUID);
 }
 
 void bleManagerInit(const char* deviceName) {
@@ -259,4 +374,28 @@ void bleManagerInit(const char* deviceName) {
 
 bool bleClientConnected() {
     return bleServer && bleServer->getConnectedCount() > 0;
+}
+
+BleLinkState bleLinkState() {
+    portENTER_CRITICAL(&linkMux);
+    const BleLinkState state = linkState;
+    portEXIT_CRITICAL(&linkMux);
+    return state;
+}
+
+void beginBleMeasurement() {
+    portENTER_CRITICAL(&linkMux);
+    bleMeasurement = {};
+    bleMeasurement.connectedAtStart = linkState == BleLinkState::Connected;
+    measuringBle = true;
+    portEXIT_CRITICAL(&linkMux);
+}
+
+BleMeasurement endBleMeasurement() {
+    portENTER_CRITICAL(&linkMux);
+    measuringBle = false;
+    bleMeasurement.connectedAtEnd = linkState == BleLinkState::Connected;
+    const BleMeasurement result = bleMeasurement;
+    portEXIT_CRITICAL(&linkMux);
+    return result;
 }

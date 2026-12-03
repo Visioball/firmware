@@ -1,183 +1,150 @@
-# Visioball
+# Visioball: firmware
 
-Visioball is an innovative ball for blind and visually impaired users, developed for Koninklijke Visio.
+Visioball is a ball for people who are blind or visually impaired, developed
+for Koninklijke Visio. The ball makes sound so people can locate it and hear
+how it moves. Lights provide visual feedback as well.
 
-The ball contains a gyroscope, electronics, rechargeable batteries, and six speakers. It produces sound both while rolling and while stationary.
+This folder contains the **firmware**: the software that runs on the
+electronics inside the ball. The app used to control the ball is a separate
+project.
 
-The sound is designed to help users locate the ball and provide feedback about its speed and direction of movement.
+## Find your way
 
-## Choosing a board
+| I want to... | Go to |
+|---|---|
+| Understand what the ball does | [How the ball works](#how-the-ball-works) |
+| Put new software on the ball | [Get ready](#get-ready) and [upload to the ball](#upload-to-the-ball) |
+| Solve a problem | [Troubleshooting](#troubleshooting) |
+| Read technical details | [Technical reference](docs/TECHNICAL-REFERENCE.md) |
 
-The board is selected with the PlatformIO environment, defined in
-`platformio.ini`:
+## How the ball works
 
-- Terminal: `pio run -e esp32-s3-devkitc1-n16r2` or
-  `pio run -e seeed_xiao_esp32s3`, with `-t upload` to flash.
-- VS Code: use the PlatformIO environment switcher in the status bar
-  (the folder icon with the env name) to pick the board for build,
-  upload and monitor.
+1. A motion sensor measures how the ball turns and moves.
+2. The firmware uses those measurements to control the sound and lights.
+3. The app connects through Bluetooth. You can use it to change the sound,
+   volume and light settings.
+4. The ball can also play sounds for events such as connecting, charging or
+   a low battery.
 
-## Build configurations
+Regular playback starts muted. Turn it on in the app and start at a low volume.
+The ball can go to sleep after a period without movement; moving it wakes it
+up again.
 
-Both boards use the same model in `src/` and the same `src/main.cpp`:
+The ball uses an **ESP32-S3-DevKitC-1 N32R16**. The other board settings in
+this project are for prototypes without complete hardware; do not use them
+for this ball.
 
-- `esp32-s3-devkitc1-n16r2`: the MPU9250 LED demo. Audio and BLE are
-  disabled on this board; a stub actuator reports sound updates as
-  successful.
-- `seeed_xiao_esp32s3`: the BMI270 LED demo with audio and BLE
-  (`-DVISIOBALL_BMI270`). Upload the audio files to LittleFS with
-  `pio run -e seeed_xiao_esp32s3 -t uploadfs` before starting the firmware.
+## Get ready
 
-The DevKit uses the 18-position test mapping; the XIAO uses the 72-position
-Fusion mapping below. Both continuously show `HorizontalSplit`, with a
-smoothstep fade only just above the horizontal boundary (world heights 0 to
-+0.15 on the unit sphere). The lower half stays completely off. The number
-of LEDs in this narrow transition depends on their positions and orientation.
-BLE can change the XIAO demo's color, brightness and enabled state.
+Follow these steps if you want to update the software on the ball. You do not
+need to upload anything for normal use.
 
-Audio starts at 1% volume on every boot. Change volume and audio modes via
-BLE or serial commands; tap gesture controls are not used.
+1. Install [Visual Studio Code](https://code.visualstudio.com/) and open
+   this firmware project folder using **File > Open Folder**.
+2. Open **Extensions** in the sidebar, search for **PlatformIO IDE** and
+   install it. Wait for the installation to finish.
+3. Open the command palette with **Ctrl+Shift+P**, search for
+   **PlatformIO: New Terminal** and open it. Run the commands below one at a
+   time in that terminal: paste each line and press **Enter**.
+4. If you plan to use OTA, first run this command while connected to the
+   internet. It builds the firmware and downloads the required components
+   before you switch to the ball's Wi-Fi network:
 
-The XIAO LED data pin is D5, the BMI270 uses SPI and INT1, and I2S uses
-BCK D1, WS D0 and DATA D2. See `src/configuration/config.h` for pin
-definitions; the BLE JSON protocol is implemented in
-`src/configuration/RuntimeConfiguration.cpp` and `src/connections/ble.cpp`.
-The audio output duplicates mono over I2S stereo; it is not a
-six-channel driver.
+   ```powershell
+   pio run -e esp32-s3-devkitc1-n32r16-ota
+   ```
 
-The XIAO build addresses 72 LEDs as one string. Its position array contains
-Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:
-+X points toward the ESP and +Z toward top PCB 4. Indices 0-35 correspond to
-B01-B36 and indices 36-71 to T01-T36. Confirm the sensor orientation and LED
-wiring on hardware. With one 72-LED string, `SingleLED` selects one LED across
-the whole array; separate
-per-string effect evaluation will be needed when switching to two strings.
-Power the LED strip from a separate 5 V supply and connect its ground to XIAO
-ground.
+   Wait for **SUCCESS**. For USB, the required components are downloaded
+   automatically during the first upload.
 
-## Hardware
+PlatformIO builds the code and puts it on the ball. The first run may take a
+few minutes. After each command, wait for **SUCCESS**; **FAILED** means the
+step did not complete.
 
-- ESP32-S3-DevKitC-1-N16R2 with MPU9250 over I²C (test setup)
-- Seeed XIAO ESP32S3 with BMI270 over SPI and I2S audio (test setup)
-- 18 SK6812MINI-E addressable LEDs (DevKit test setup); the XIAO build supports
-  72 LEDs in a 2-by-36 arrangement
+## Upload to the ball
 
-## Structure
+Choose **USB** for the first installation or if a wireless update does not
+work. Choose **OTA** to update a ball that already has working OTA firmware.
+For a first installation, upload both the firmware and the sound files.
 
-The layout follows the class diagram in `docs/Klassendiagram v3.png`; the
-`Spotifyle` sound effect in the diagram is implemented as `WavDSP`.
+### Using USB
 
-- `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `IMotion`, `ILight`,
-  and `ISound` updates.
-- `src/interfaces/`: the motion, light, and sound actuator, effect, and
-  output interfaces.
-- `src/actuators/light/`: `Light` (72 `LED`s), `Color`, `LightEffectType`,
-  the `NeoPixelOutput` adapter and the LED test mapping in
-  `LEDPositions.h`; concrete effects (`Solid`, `HorizontalSplit`,
-  `SingleLED`, `LavaGlow`) live in `effects/`.
-- `src/actuators/sound/`: the `Sound` engine (six `Speaker`s) with the
-  `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WavDSP`,
-  plus the `I2sOutput` adapter. This subsystem requires the ESP32 and is
-  only built for the XIAO.
-- `src/motion/`: `Motion` and `Orientation`, using the `IMotionSensor`
-  interface and `MotionSample`.
-- `src/motion/spatial/`: `Vector3`, `Quaternion` and `Spatial`.
-- `src/sensors/`: the `IMotionSensor` adapters `MPU9250Sensor` (DevKit)
-  and `Bmi270Sensor` (XIAO).
-- `src/configuration/`, `src/connections/`, `src/debug/`: BLE JSON
-  configuration, BLE transport and diagnostic logging (XIAO only).
-- `src/main.cpp`: initializes the board-specific hardware and connects a
-  shared `Orientation` to `Motion` and `Spatial`, and `Motion`, `Light`,
-  and `Sound` (or `DisabledAudio`) to `Ball`.
-- `test/architecture/`: hardware-independent C++ checks with fake
-  output, sensor, and sound interface implementations.
+1. Connect the computer to the N32R16's **USB/UART connector** inside the
+   ball. Use a USB cable that transfers data, not a charge-only cable.
+2. Open the PlatformIO terminal as described above. Close any serial monitor
+   before uploading.
+3. Upload the firmware:
 
-The per-board source selection is done with `build_src_filter` in
-`platformio.ini`; headers shared by both boards must stay free of
-board-specific dependencies.
+   ```powershell
+   pio run -e esp32-s3-devkitc1-n32r16 -t upload
+   ```
 
-`Ball` holds references to `IMotion`, `ILight`, and `ISound`; `Motion`
-implements `IMotion`. It is a small
-runtime coordinator, not the program-wide orchestrator: `main.cpp` owns
-hardware setup, configuration, audio tasks, and board-specific scheduling.
-`Ball::begin()` initializes motion, and `Ball::update()` updates motion first;
-if that succeeds, it updates both light and sound and reports their combined
-success. `Light` contains up to **72 LEDs**, and `Sound` contains six speakers.
-The DevKit firmware configures
-the 18-LED test setup and lights LEDs in red at 96/255 brightness. It starts
-with `HorizontalSplit` (upper half on) and alternates every ten seconds with
-`SingleLED` (the highest LED on). On the DevKit sound remains disabled.
-When LEDs are tied for highest, `SingleLED` uses the lowest numbered LED.
-Rotation around the vertical axis alone does not change which LED is highest.
+4. Wait for **SUCCESS**. For a first installation, or when the sound files
+   have changed, also upload the files:
 
-The test mapping is in `src/actuators/light/LEDPositions.h`. LEDs 1-9 are on
-the lower face and 10-18 are on the sensor face, following the photographed
-arrow on each face; array indices are zero-based. The nine LEDs on each
-triangular board are approximated as equally spaced around a circular ring on
-a sphere, not measured physical coordinates. Sensor axes are +Y toward the
-USB end, +Z toward the sensor face, and +X toward the right when viewing that
-face with USB at the top. Confirm the wiring order and mapping on hardware
-before relying on it.
+   ```powershell
+   pio run -e esp32-s3-devkitc1-n32r16 -t uploadfs
+   ```
 
-## MPU9250 test (DevKit)
+   The files come from the [data](data/) folder. This step replaces the
+   existing sound files on the ball.
+5. If you uploaded the files, wait for **SUCCESS** again. Let the ball
+   restart, connect the app and check the sound and lights.
 
-Connect MPU9250 SDA to GPIO16 and SCL to GPIO17, with suitable power, common
-ground and I²C pull-up resistors, and the LED data line to GPIO18. The
-firmware expects the sensor at I²C address 0x68. The firmware samples the IMU
-approximately every 10 ms and prints
-acceleration (g), gyroscope rotation rate (degrees per second), normalized
-acceleration direction, and orientation quaternion every 250 ms at 115200
-baud. Keep the ball still when starting to initialize its orientation.
-`Motion` uses `Orientation` to integrate gyro rates and correct tilt using
-acceleration near 1 g. `Spatial` reads the same `Orientation` for position
-calculations. The quaternion rotates sensor-local coordinates to
-world coordinates, where Z points up. Mount the sensor axes to match the
-local coordinates used for LEDs and speakers.
+### Wirelessly using OTA
 
-This is a basic estimate, not a compass: yaw is arbitrary at startup and
-drifts without a magnetometer. Acceleration during motion can also disturb the
-tilt estimate. Orientation is unavailable until a usable acceleration sample
-arrives, and is reinitialized after a sampling gap over 250 ms. Initialization
-failure is reported over serial and stops sensor sampling. The existing
-sensor adapter does not yet detect failed reads.
-`Serial` uses the ESP32-S3 USB-Serial/JTAG connection via the build flags in
-`platformio.ini`. Close the serial monitor before uploading new firmware.
+**OTA** means the new software is sent over Wi-Fi. The computer connects
+directly to the ball; you do not need your own Wi-Fi network for the upload.
 
-## Known limitations
+1. Make sure the current firmware supports OTA. The required memory layout
+   must be installed via **USB** the first time.
+2. Connect the **ball's charger** and keep it connected throughout the
+   update. The ball must detect the charger; a USB cable to the USB/UART
+   connector alone does not necessarily do this.
+3. Connect the computer to the Wi-Fi network **VISIOBALL_OTA**. This network
+   has no password and usually has no internet access. Only use it in a
+   trusted environment.
+4. Open the PlatformIO terminal and upload the firmware:
 
-- The test LED positions approximate the ball geometry; speaker positions are
-  axis-based defaults. Spatial light effects need a valid orientation.
-- The MPU9250 adapter needs reliable I2C read failure reporting. More robust
-  sensor fusion is not implemented.
-- On the DevKit no audio is produced; the I2S audio engine and BLE are only
-  built for the XIAO. The audio output duplicates mono to both I2S channels;
-  six discrete speaker channels still need a PCM1681-style driver.
-- `LightEffectType` is vocabulary for future selection; it does not yet
-  create effects or extend the JSON protocol.
+   ```powershell
+   pio run -e esp32-s3-devkitc1-n32r16-ota -t upload
+   ```
 
-The motion, light, and sound services must outlive the `Ball` that references
-them. The shared `Orientation` must outlive both `Motion` and `Spatial`.
-Effects and output adapters must also outlive the actuator using them.
-`update()` returns `false` when an effect or required data is unavailable.
-Callers must report or handle that failure instead of treating it as a
-successful update.
+5. Wait for **SUCCESS** and for the ball to restart. Reconnect the computer
+   to `VISIOBALL_OTA` if needed. Only if the sound files in [data](data/) have
+   changed, upload those too:
 
-## Future architecture
+   ```powershell
+   pio run -e esp32-s3-devkitc1-n32r16-ota -t uploadfsota
+   ```
 
-The hardware-independent model and hardware adapters are a starting point for
-clean architecture, not a complete implementation of it. As the project grows,
-add input handling and scheduling in an application layer and keep injecting
-the concrete hardware implementations at startup in `main.cpp`. Define
-hardware geometry and ownership before implementing spatial effects.
+   Wait for **SUCCESS** again. The existing sound files are replaced; do not
+   interrupt power during this step.
+6. Let the ball restart. You can then reconnect the computer to its usual
+   Wi-Fi network. Connect the app to the ball and check the sound and lights.
 
-## Tests
+The OTA network remains available for about 60 seconds after disconnecting
+the charger. For a reliable update, keep the charger connected until all
+uploads are complete.
 
-With a native C++ compiler, the model checks can be run without an ESP32:
+## Troubleshooting
 
-```powershell
-g++ -std=c++17 -Isrc test\architecture\main.cpp src\Ball.cpp src\actuators\light\Light.cpp (Get-ChildItem src\actuators\light\effects -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
-.\architecture-tests.exe
-```
+| Problem | Try this |
+|---|---|
+| The computer cannot see the ball over USB | Check the USB/UART connector and try a USB data cable. Close the serial monitor and try again. |
+| `VISIOBALL_OTA` does not appear | Connect the charger, move the ball to wake it and wait a moment. Check that OTA firmware is already installed; otherwise install it via USB first. |
+| The OTA upload fails | Check that the computer stays connected to `VISIOBALL_OTA` and the charger stays connected. Try again or use USB. |
+| PlatformIO needs to download something but has no internet | Connect to the internet first and let PlatformIO download the required components. Then reconnect to `VISIOBALL_OTA`. |
+| There is no regular playback sound | Connect the app, turn on playback and check the volume. For a first installation, also check that the sound files were uploaded. |
 
-Firmware builds for both boards are listed above. Device behavior, LED wiring,
-audio playback and BLE should also be verified on the respective hardware.
+If you see **FAILED**, read the error in the terminal and ask someone with
+technical knowledge for help if needed. An upload is only successful when
+PlatformIO reports **SUCCESS**.
+
+## More information
+
+- [Technical reference](docs/TECHNICAL-REFERENCE.md): hardware, settings,
+  Bluetooth protocol and tests.
+- [Class diagrams](docs/class-diagrams/): diagrams of the firmware structure.
+- [Start the demo](docs/DEMO2_README.md): instructions for the separate app
+  and server in the demo setup (in Dutch).

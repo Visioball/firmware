@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "actuators/light/Color.h"
+#include "light/Color.h"
 
 class ILightOutput {
 public:

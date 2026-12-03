@@ -1,40 +1,48 @@
 #include <Arduino.h>
 
+#include "debug/SerialLogging.h"
 #include "Ball.h"
-#include "actuators/light/LEDPositions.h"
-#include "actuators/light/Light.h"
-#include "actuators/light/LightSettings.h"
-#include "actuators/light/NeoPixelOutput.h"
-#include "actuators/light/effects/HorizontalSplit.h"
-#include "interfaces/ISound.h"
+#include "configuration/config.h"
+#include "light/Light.h"
+#include "light/LEDPositions.h"
+#include "light/LEDOutput.h"
 #include "motion/Motion.h"
-#include "motion/spatial/Spatial.h"
+#include "debug/DebugLogger.h"
 
 #ifdef VISIOBALL_BMI270
-#include <LittleFS.h>
 #include <esp_system.h>
 #include <esp_timer.h>
-#include "actuators/sound/I2sOutput.h"
-#include "actuators/sound/Sound.h"
-#include "configuration/config.h"
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include <driver/rtc_io.h>
+#endif
+#include "sound/I2sOutput.h"
+#include "sound/Sound.h"
 #include "connections/ble.h"
-#include "debug/DebugLogger.h"
-#include "sensors/Bmi270Sensor.h"
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include "connections/OtaAccessPoint.h"
+#endif
+#include "energy/Energy.h"
+#include "motion/sensors/Bmi270Sensor.h"
 #else
 #include <Wire.h>
-#include "sensors/MPU9250Sensor.h"
+#include "motion/sensors/MPU9250Sensor.h"
 #endif
 
 namespace {
 #ifdef VISIOBALL_BMI270
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+constexpr uint8_t LED_PIN_1 = Config::Pins::LED_DATA_1;
+constexpr uint8_t LED_PIN_2 = Config::Pins::LED_DATA_2;
+constexpr size_t ACTIVE_LED_COUNT = FUSION_LED_POSITION_COUNT;
+const Vector3 *const ACTIVE_LED_POSITIONS = LED_POSITIONS_FUSION;
+#else
 constexpr uint8_t LED_PIN = Config::Pins::LED_DATA;
-constexpr size_t ACTIVE_LED_COUNT = XIAO_LED_POSITION_COUNT;
-const Vector3 *const ACTIVE_LED_POSITIONS = LED_POSITIONS_XIAO;
+constexpr size_t ACTIVE_LED_COUNT = FUSION_LED_POSITION_COUNT;
+const Vector3 *const ACTIVE_LED_POSITIONS = LED_POSITIONS_FUSION;
+#endif
 Bmi270Sensor sensor;
 #else
-constexpr int SDA_PIN = 16;
-constexpr int SCL_PIN = 17;
-constexpr uint8_t LED_PIN = 18;
+constexpr uint8_t LED_PIN = Config::Pins::LED_DATA;
 constexpr uint8_t IMU_ADDRESS = 0x68;
 constexpr uint32_t SAMPLE_INTERVAL_MS = 10;
 constexpr uint32_t UPDATE_FAILURE_DELAY_MS = 250;
@@ -43,21 +51,40 @@ const Vector3 *const ACTIVE_LED_POSITIONS = LED_POSITIONS;
 MPU9250Sensor sensor(Wire, IMU_ADDRESS);
 #endif
 
+#ifdef VISIOBALL_BMI270
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+Adafruit_NeoPixel strip1(ACTIVE_LED_COUNT, LED_PIN_1,
+                         NEO_GRB + NEO_KHZ800);
+Adafruit_NeoPixel strip2(FUSION_LEDS_PER_STRING, LED_PIN_2,
+                         NEO_GRB + NEO_KHZ800);
+LEDOutput lightOutput = Config::Light::SECOND_OUTPUT_ENABLED
+                           ? LEDOutput(strip1, strip2, FUSION_LEDS_PER_STRING)
+                           : LEDOutput(strip1);
+#else
 Adafruit_NeoPixel strip(ACTIVE_LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
-NeoPixelOutput lightOutput(strip);
+LEDOutput lightOutput(strip);
+#endif
+#else
+Adafruit_NeoPixel strip(ACTIVE_LED_COUNT, LED_PIN, NEO_GRB + NEO_KHZ800);
+LEDOutput lightOutput(strip);
+#endif
 Orientation orientationEstimate;
 Spatial spatial(orientationEstimate);
 Motion motion(sensor, orientationEstimate);
-Light light(lightOutput, spatial, ACTIVE_LED_COUNT);
-LightSettings lightSettings;
+Light light(lightOutput, spatial, motion, ACTIVE_LED_COUNT);
 
 #ifdef VISIOBALL_BMI270
 I2sOutput audioOutput;
 Sound sound(audioOutput);
-uint32_t lastMotionTime = 0;
-uint32_t lastHeartbeatCycleTime = 0;
 volatile uint32_t hardwareIsrCounter = 0;
-DebugLogger debug(sound, sensor, hardwareIsrCounter);
+DebugLogger debug(sound, sensor, motion, hardwareIsrCounter);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+DevKitBatteryLevelMeter batteryLevelMeter(Config::Pins::BATTERY_ADC);
+Energy energy(batteryLevelMeter);
+#else
+Energy energy;
+#endif
+BleController bleController(sound, light, energy);
 #else
 class DisabledAudio final : public ISound {
 public:
@@ -68,77 +95,38 @@ uint32_t lastSampleTime = 0;
 #endif
 
 Ball ball(motion, light, sound);
-HorizontalSplit horizontalSplit({255, 0, 0, 0}, {});
-
-void applyLightSettings() {
-  light.setEnabled(lightSettings.enabled);
-  light.setLevel(lightSettings.intensity);
-  const Color color{lightSettings.red, lightSettings.green, lightSettings.blue, 0};
-  horizontalSplit.setTopColor(color);
-}
 
 bool updateBall() {
+#ifdef VISIOBALL_BMI270
+  const int64_t startUs = debug.chainMeasurementRunning() ? esp_timer_get_time() : 0;
+  const bool motionUpdated = ball.updateMotion();
+  const int64_t motionReadyUs = startUs ? esp_timer_get_time() : 0;
+  if (motionUpdated) {
+    sound.updateMotion(motion.state(), millis(), startUs);
+    const int64_t audioReadyUs = startUs ? esp_timer_get_time() : 0;
+    const bool outputsUpdated = ball.updateOutputs();
+    if (startUs) {
+      debug.recordChainUpdate(startUs, motionReadyUs, audioReadyUs, esp_timer_get_time(),
+                              outputsUpdated);
+    }
+    if (outputsUpdated) return true;
+  } else if (startUs) {
+    debug.recordChainUpdate(startUs, motionReadyUs, motionReadyUs, motionReadyUs, false);
+  }
+#else
   if (ball.update()) return true;
-  Serial.println("Ball update failed; clearing LEDs.");
-  strip.clear();
-  strip.show();
+#endif
+  LOG_PRINTLN("Ball update failed; clearing LEDs.");
+  light.clear();
   return false;
 }
 
 #ifdef VISIOBALL_BMI270
-void updateAudioMotion(const Bmi270AudioSample& sample, uint32_t now) {
-  sound.updateMotion(sample.angularSpeed, sample.roll, sample.pitch);
-  if (sample.angularSpeed > Config::Motion::STATIONARY_THRESHOLD) {
-    lastMotionTime = now;
-  } else if (now - lastMotionTime >= 300 && now - lastHeartbeatCycleTime >= 1000) {
-    lastHeartbeatCycleTime = now;
-    sound.triggerHeartbeat(0.5f);
-  }
-}
-
-void applyReceivedConfiguration() {
-  ConfigurationUpdate update;
-  while (receiveConfiguration(update)) {
-    if (update.hasAudioMode && !sound.selectEffectIndex(update.audioModeIndex)) {
-      Serial.printf("[BLE] Audio mode index %d is unavailable\n", update.audioModeIndex);
-    }
-    if (update.hasVolume) sound.setMasterVolume(update.volume);
-    if (update.hasLightStatus) lightSettings.enabled = update.light.enabled;
-    if (update.hasLightIntensity) lightSettings.intensity = update.light.intensity;
-    if (update.hasLightColor) {
-      lightSettings.red = update.light.red;
-      lightSettings.green = update.light.green;
-      lightSettings.blue = update.light.blue;
-    }
-    if (update.hasLightStatus || update.hasLightIntensity || update.hasLightColor) {
-      applyLightSettings();
-    }
-  }
-}
-
-bool initializeAudio() {
-  if (!LittleFS.begin(false)) {
-    debug.printFileSystemMountFailed();
-    if (!LittleFS.begin(true)) {
-      debug.printFileSystemFailure();
-      return false;
-    }
-  }
-  debug.printFileSystemReady(LittleFS.usedBytes(), LittleFS.totalBytes());
-  constexpr char TRACK[] = "/track.wav";
-  if (!LittleFS.exists(TRACK)) debug.printMissingAudioTrack(TRACK);
-  if (!sound.init(TRACK)) {
-    debug.printAudioInitializationFailed();
-    return false;
-  }
-  debug.printSoundFontStatus(sound.scanSoundFonts());
-  sound.setEffectType(SoundEffectType::Synth);
-  return true;
-}
-
 void IRAM_ATTR onMotionInterrupt() {
   hardwareIsrCounter = hardwareIsrCounter + 1;
+#ifndef VISIOBALL_ESP32_S3_DEVKITC1_V11
   sound.triggerMotionInterrupt(esp_timer_get_time());
+#endif
 }
 
 void runSoundTask(void*) {
@@ -147,71 +135,178 @@ void runSoundTask(void*) {
   vTaskDelete(nullptr);
 }
 
-void runSystemTask(void*) {
-  debug.printTaskStarted("System", xPortGetCoreID(), uxTaskPriorityGet(nullptr));
-  while (true) {
-    applyReceivedConfiguration();
-    const uint32_t now = millis();
-    if (updateBall()) {
-      updateAudioMotion(sensor.audioSample(), now);
+void updateConnectionsAndStatus() {
+  bleController.applyConfiguration();
+  const bool audioEnabled = IsPlayingBLE();
+  sound.setEnabled(audioEnabled);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  const bool charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
+  const CommunicationProtocol::DeviceStatus status = bleController.deviceStatus(true, charging);
+#else
+  const CommunicationProtocol::DeviceStatus status = bleController.deviceStatus(false, false);
+#endif
+  sound.updateStatusSounds(status.chargingAvailable && status.charging, bleClientConnected(),
+                           status.batteryAvailable, status.batteryLevel, millis());
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  digitalWrite(Config::Pins::MAX98357_SD,
+               audioEnabled || sound.statusSoundActive() ? HIGH : LOW);
+#endif
+  bleController.updateConnection(millis());
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  light.updateStatus(charging, bleClientConnected(), millis());
+#endif
+  publishDeviceStatus(status);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  OtaAccessPoint::update();
+#endif
+}
+
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+void updatePowerManagement() {
+  const MotionInterruptResult interruptResult = energy.updateMotionInterrupt(
+      sensor, hardwareIsrCounter, digitalRead(Config::Pins::BMI270_INT1) == HIGH, millis());
+  if (interruptResult == MotionInterruptResult::Fault) {
+    LOG_PRINTLN("[ENERGY] Motion interrupt unavailable; deep sleep disabled.");
+  } else if (interruptResult == MotionInterruptResult::Restored) {
+    LOG_PRINTLN("[ENERGY] Motion interrupt restored.");
+  }
+  if (energy.shouldSleep(millis()) && !bleClientConnected() &&
+      !OtaAccessPoint::active()) {
+    digitalWrite(Config::Pins::MAX98357_SD, LOW);
+    light.clear();
+    if (!energy.enterDeepSleep(Config::Pins::BMI270_INT1)) {
+      energy.recordActivity(millis());
     }
-    debug.update();
-    vTaskDelay(pdMS_TO_TICKS(5));
   }
 }
 #endif
-} // namespace
 
-void setup() {
+void runSystemTask(void*) {
+  static_assert(pdMS_TO_TICKS(Config::System::TASK_DELAY_MS) > 0,
+                "System task delay must be at least one RTOS tick");
+  debug.printTaskStarted("System", xPortGetCoreID(), uxTaskPriorityGet(nullptr));
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  energy.beginMotionMonitoring(millis(), hardwareIsrCounter);
+#endif
+  while (true) {
+    updateConnectionsAndStatus();
+    if (!updateBall()) {
+      sound.resetRollingSpeed();
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+      energy.recordActivity(millis());
+#endif
+    }
+    debug.update();
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    updatePowerManagement();
+#endif
+    vTaskDelay(pdMS_TO_TICKS(Config::System::TASK_DELAY_MS));
+  }
+}
+#endif
+void beginBoard() {
   Serial.begin(115200);
 #ifdef VISIOBALL_BMI270
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  pinMode(Config::Pins::CHARGING_DETECT, INPUT);
+  OtaAccessPoint::begin();
+  pinMode(Config::Pins::MAX98357_SD, OUTPUT);
+  digitalWrite(Config::Pins::MAX98357_SD, LOW);
+  const esp_err_t rtcResult = rtc_gpio_deinit(static_cast<gpio_num_t>(Config::Pins::BMI270_INT1));
+  if (rtcResult != ESP_OK) {
+    LOG_PRINTF("[SYSTEM] Cannot release INT1 RTC pin: %s\n", esp_err_to_name(rtcResult));
+    while (true) delay(1000);
+  }
+#endif
   debug.printStartupBanner(static_cast<int>(esp_reset_reason()));
 #else
-  Wire.begin(SDA_PIN, SCL_PIN);
+  Wire.begin(Config::Pins::MPU9250_SDA, Config::Pins::MPU9250_SCL);
 #endif
-  strip.begin();
-  strip.clear();
-  strip.show();
-  if (!ball.begin()) {
-    Serial.println("Motion sensor initialization failed.");
-    while (true) delay(1000);
-  }
-  for (size_t i = 0; i < ACTIVE_LED_COUNT; ++i) {
-    if (!light.setPosition(i, ACTIVE_LED_POSITIONS[i])) {
-      Serial.println("LED position configuration failed.");
-      while (true) delay(1000);
-    }
-  }
-  light.setEffect(horizontalSplit);
-  applyLightSettings();
-  Serial.println("Light effect: HorizontalSplit.");
+}
 
+void beginLightOutput() {
+  lightOutput.begin();
 #ifdef VISIOBALL_BMI270
-  if (!initializeAudio()) {
-    Serial.println("[SYSTEM] Fatal startup error; tasks were not started");
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  uint8_t percent = 0;
+  if (energy.getCachedBatteryLevel(percent, millis())) {
+    light.showStartupBatteryLevel(percent);
+  } else {
+    LOG_PRINTLN("[BATTERY] Startup indication skipped; battery level unavailable");
+  }
+#endif
+#endif
+}
+
+void beginBall() {
+  if (!ball.begin()) {
+    LOG_PRINTLN("Motion sensor initialization failed.");
     while (true) delay(1000);
   }
-  bleInit("Visioball");
+#ifdef VISIOBALL_BMI270
+  const bool connectionAllowsLight = bleLinkState() != BleLinkState::Disconnected;
+#else
+  const bool connectionAllowsLight = true;
+#endif
+  if (!light.begin(ACTIVE_LED_POSITIONS, connectionAllowsLight)) {
+    LOG_PRINTLN("LED position configuration failed.");
+    while (true) delay(1000);
+  }
+  LOG_PRINTLN("Light effect: HorizontalSplit.");
+}
+
+void beginServices() {
+#ifdef VISIOBALL_BMI270
+  sound.setEnabled(false);
+  if (!sound.begin()) {
+    LOG_PRINTLN("[SYSTEM] Fatal startup error; tasks were not started");
+    while (true) delay(1000);
+  }
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  const bool bleStarted = bleController.begin(true, digitalRead(Config::Pins::CHARGING_DETECT) == HIGH);
+#else
+  const bool bleStarted = bleController.begin(false, false);
+#endif
+  if (!bleStarted) {
+    while (true) delay(1000);
+  }
+  pinMode(Config::Pins::BMI270_INT1, INPUT_PULLDOWN);
+  attachInterrupt(digitalPinToInterrupt(Config::Pins::BMI270_INT1), onMotionInterrupt, RISING);
+  SerialLogging::finishStartup();
   const BaseType_t soundStarted = xTaskCreatePinnedToCore(
       runSoundTask, "SoundDspTask", 16384, nullptr, configMAX_PRIORITIES - 1, nullptr, 1);
   const BaseType_t systemStarted = xTaskCreatePinnedToCore(
       runSystemTask, "SystemCoreTask", 8192, nullptr, 2, nullptr, 0);
   if (soundStarted != pdPASS || systemStarted != pdPASS) {
-    Serial.println("[SYSTEM] Fatal: cannot create firmware tasks");
+    SerialLogging::setEnabled(true);
+    LOG_PRINTLN("[SYSTEM] Fatal: cannot create firmware tasks");
+    LOG_FLUSH();
     esp_restart();
   }
-  pinMode(PIN_BMI270_INT1, INPUT_PULLDOWN);
-  attachInterrupt(digitalPinToInterrupt(PIN_BMI270_INT1), onMotionInterrupt, RISING);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+  OtaAccessPoint::confirmBoot();
+#endif
 #else
-  Serial.println("MPU9250 ready.");
+  LOG_PRINTLN("MPU9250 ready.");
+  SerialLogging::finishStartup();
   lastSampleTime = millis();
 #endif
+}
+
+} // namespace
+
+void setup() {
+  beginBoard();
+  beginLightOutput();
+  beginBall();
+  beginServices();
 }
 
 void loop() {
 #ifdef VISIOBALL_BMI270
   vTaskDelay(pdMS_TO_TICKS(1000));
 #else
+  if (Serial.available()) SerialLogging::handleCommand(static_cast<char>(Serial.read()));
   const uint32_t now = millis();
   if (static_cast<uint32_t>(now - lastSampleTime) < SAMPLE_INTERVAL_MS) {
     delay(1);

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "interfaces/IMotion.h"
 #include "interfaces/ILight.h"
+#include "interfaces/IMotion.h"
 #include "interfaces/ISound.h"
 
 class Ball {
@@ -15,4 +15,6 @@ public:
 
   bool begin();
   bool update();
+  bool updateMotion();
+  bool updateOutputs();
 };
