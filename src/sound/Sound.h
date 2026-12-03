@@ -11,7 +11,6 @@
 #include "Beep.h"
 #include "interfaces/ISoundOutput.h"
 #include "../configuration/config.h"
-#include "interfaces/ISound.h"
 
 struct BenchmarkStats {
     uint32_t triggerCount;

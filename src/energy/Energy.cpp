@@ -1,5 +1,5 @@
 #include "Energy.h"
-#include "../interfaces/IMotionInterrupt.h"
+#include "../interfaces/IMotion.h"
 
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
 #include <Arduino.h>
@@ -103,7 +103,7 @@ void Energy::beginMotionMonitoring(uint32_t now, uint32_t interruptCount) {
   setPowerSavingEnabled(true, now);
 }
 
-MotionInterruptResult Energy::updateMotionInterrupt(IMotionInterrupt &source, uint32_t interruptCount,
+MotionInterruptResult Energy::updateMotionInterrupt(IMotion &source, uint32_t interruptCount,
                                                     bool pinHigh, uint32_t now) {
   if (interruptCount != observedInterrupts_ || pinHigh) {
     observedInterrupts_ = interruptCount;

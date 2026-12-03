@@ -380,7 +380,7 @@ where the diagrams omit implementation details.
   a reading fails or is outside 0-100%.
   `getCachedBatteryLevel` keeps the latest result for ten seconds.
   On the DevKit v1.1 its inactivity policy enters deep sleep and uses BMI270
-  INT1 as the wake source through `IMotionInterrupt`. The policy is not enabled
+  INT1 as the wake source through `IMotion` and its sensor. The policy is not enabled
   on the other boards.
 - `src/configuration/`, `src/connections/`, `src/debug/`: BLE JSON
   configuration, BLE transport and diagnostic logging. Motion logging is

@@ -19,7 +19,6 @@
 #include "energy/Energy.h"
 #include "connections/CommunicationProtocol.h"
 #include "interfaces/ISound.h"
-#include "interfaces/IMotionInterrupt.h"
 #include "interfaces/IMotionSensor.h"
 #include "motion/Motion.h"
 
@@ -59,15 +58,22 @@ public:
 
 class FakeMotion : public IMotion {
 public:
-  bool begin() override { ++beginCount; return beginSucceeds; }
-  bool update() override { ++updateCount; return succeeds; }
+  bool begin() override {
+    ++beginCount;
+    return beginSucceeds;
+  }
+  bool update() override {
+    ++updateCount;
+    return updateSucceeds && succeeds;
+  }
   const MotionState &state() const override { return motionState; }
-
+  bool clearMotionInterrupt() override { return true; }
   MotionState motionState;
-  bool beginSucceeds = true;
-  bool succeeds = true;
   int beginCount = 0;
   int updateCount = 0;
+  bool beginSucceeds = true;
+  bool updateSucceeds = true;
+  bool succeeds = true;
 };
 
 class FakeLight : public ILight {
@@ -135,7 +141,13 @@ public:
     nextSample.timestampMs += 10;
     return true;
   }
+  bool clearMotionInterrupt() override {
+    ++clearCount;
+    return clearSucceeds;
+  }
   bool readSucceeds = true;
+  bool clearSucceeds = true;
+  int clearCount = 0;
   MotionSample nextSample;
 };
 
@@ -151,7 +163,7 @@ public:
   int readCount = 0;
 };
 
-class FakeMotionInterrupt : public IMotionInterrupt {
+class FakeMotionInterrupt : public FakeMotion {
 public:
   bool clearMotionInterrupt() override {
     ++clearCount;
@@ -718,6 +730,10 @@ int main() {
   FakeMotionSensor sensor;
   Orientation orientationEstimate;
   Motion motion(sensor, orientationEstimate);
+  assert(motion.clearMotionInterrupt());
+  sensor.clearSucceeds = false;
+  assert(!motion.clearMotionInterrupt());
+  assert(sensor.clearCount == 2);
   Spatial spatial(orientationEstimate);
   FakeLightOutput output;
   Light light(output, spatial, motion, 45);
