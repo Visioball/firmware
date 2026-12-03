@@ -45,7 +45,7 @@ Bmi270Sensor sensor;
 constexpr uint8_t LED_PIN = Config::Pins::LED_DATA;
 constexpr uint8_t IMU_ADDRESS = 0x68;
 constexpr uint32_t SAMPLE_INTERVAL_MS = 10;
-constexpr uint32_t UPDATE_FAILURE_DELAY_MS = 250;
+constexpr uint32_t PRINT_INTERVAL_MS = 250;
 constexpr size_t ACTIVE_LED_COUNT = LED_POSITION_COUNT;
 const Vector3 *const ACTIVE_LED_POSITIONS = LED_POSITIONS;
 MPU9250Sensor sensor(Wire, IMU_ADDRESS);
@@ -92,6 +92,7 @@ public:
 };
 DisabledAudio sound;
 uint32_t lastSampleTime = 0;
+uint32_t lastPrintTime = 0;
 #endif
 
 Ball ball(motion, light, sound);
@@ -290,6 +291,7 @@ void beginServices() {
   LOG_PRINTLN("MPU9250 ready.");
   SerialLogging::finishStartup();
   lastSampleTime = millis();
+  lastPrintTime = lastSampleTime;
 #endif
 }
 
@@ -314,8 +316,15 @@ void loop() {
   }
   lastSampleTime = now;
   if (!updateBall()) {
-    delay(UPDATE_FAILURE_DELAY_MS);
+    delay(PRINT_INTERVAL_MS);
     return;
   }
+<<<<<<< HEAD
+=======
+  if (!SerialLogging::enabled()) return;
+  if (static_cast<uint32_t>(now - lastPrintTime) < PRINT_INTERVAL_MS) return;
+  lastPrintTime = now;
+  DebugLogger::printMotion(motion, orientationEstimate);
+>>>>>>> cdb10c6fb85bf8418084be3b685c83c60edf6bd9
 #endif
 }

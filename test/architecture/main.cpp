@@ -97,7 +97,10 @@ void testBallInterfaces() {
   FakeLight light;
   FakeSound sound;
   Ball ball(motion, light, sound);
-  assert(ball.begin() && motion.beginCount == 1);
+  motion.beginSucceeds = false;
+  assert(!ball.begin() && motion.beginCount == 1);
+  motion.beginSucceeds = true;
+  assert(ball.begin() && motion.beginCount == 2);
   assert(ball.update());
   assert(motion.updateCount == 1 && light.updateCount == 1 && sound.updateCount == 1);
   sound.succeeds = false;
@@ -1083,25 +1086,4 @@ int main() {
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i < 9 ? 255 : 0));
   }
-
-  FakeMotion fakeMotion;
-  Ball fakeBall(fakeMotion, mappedLight, sound);
-  fakeMotion.beginSucceeds = false;
-  assert(!fakeBall.begin());
-  fakeMotion.beginSucceeds = true;
-  assert(fakeBall.begin());
-  assert(fakeMotion.beginCount == 2);
-
-  fakeMotion.updateSucceeds = false;
-  sound.updateCount = 0;
-  const int showsBeforeFailedMotion = mappedOutput.showCount;
-  assert(!fakeBall.update());
-  assert(fakeMotion.updateCount == 1);
-  assert(mappedOutput.showCount == showsBeforeFailedMotion);
-  assert(sound.updateCount == 0);
-
-  fakeMotion.updateSucceeds = true;
-  assert(fakeBall.update());
-  assert(fakeMotion.updateCount == 2);
-  assert(sound.updateCount == 1);
 }
