@@ -2,9 +2,13 @@
 
 #include "Ball.h"
 #include "actuators/light/LEDPositions.h"
+#include "actuators/light/Light.h"
 #include "actuators/light/LightSettings.h"
 #include "actuators/light/NeoPixelOutput.h"
 #include "actuators/light/effects/HorizontalSplit.h"
+#include "interfaces/ISound.h"
+#include "motion/Motion.h"
+#include "motion/spatial/Spatial.h"
 
 #ifdef VISIOBALL_BMI270
 #include <LittleFS.h>
@@ -55,7 +59,7 @@ uint32_t lastHeartbeatCycleTime = 0;
 volatile uint32_t hardwareIsrCounter = 0;
 DebugLogger debug(sound, sensor, hardwareIsrCounter);
 #else
-class DisabledAudio final : public IActuator {
+class DisabledAudio final : public ISound {
 public:
   bool update() override { return true; }
 };
