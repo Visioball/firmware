@@ -1,6 +1,6 @@
 #pragma once
 #include <stddef.h>
-#include "../actuators/light/LightSettings.h"
+#include "../light/LightSettings.h"
 
 struct ConfigurationUpdate {
     bool hasVolume = false;

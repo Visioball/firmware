@@ -1,19 +1,20 @@
 #pragma once
 
-#include "actuators/light/Light.h"
-#include "interfaces/IActuator.h"
-#include "motion/Motion.h"
+#include "interfaces/ILight.h"
+#include "interfaces/IMotion.h"
+#include "interfaces/ISound.h"
 
 class Ball {
 private:
-  Motion &motion_;
-  Light &light_;
-  IActuator &sound_;
+  IMotion &motion_;
+  ILight &light_;
+  ISound &sound_;
 
 public:
-  Ball(Motion &motion, Light &light, IActuator &sound);
+  Ball(IMotion &motion, ILight &light, ISound &sound);
 
   bool begin();
   bool update();
-  Motion &motion();
+  bool updateMotion();
+  bool updateOutputs();
 };
