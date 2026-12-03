@@ -46,6 +46,7 @@ public:
 
   bool begin() override;
   bool update() override;
+  bool clearMotionInterrupt() override;
 
   const Vector3 &getAccelerationValue() const;
   const Vector3 &getGyroscopeValue() const;

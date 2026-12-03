@@ -1,7 +1,6 @@
 #pragma once
 #include <Arduino.h>
 #include <SparkFun_BMI270_Arduino_Library.h>
-#include "interfaces/IMotionInterrupt.h"
 #include "interfaces/IMotionSensor.h"
 
 struct Bmi270DataReadyStats {
@@ -11,7 +10,7 @@ struct Bmi270DataReadyStats {
     int8_t firstError = 0;
 };
 
-class Bmi270Sensor : public IMotionSensor, public IMotionInterrupt {
+class Bmi270Sensor : public IMotionSensor {
 public:
     bool begin() override;
     bool read(MotionSample& sample) override;

@@ -5,6 +5,9 @@ MPU9250Sensor::MPU9250Sensor(TwoWire &wire, uint8_t address)
 
 bool MPU9250Sensor::begin() { return imu_.init(); }
 
+// Motion-interrupt wake is not configured for the MPU9250 test setup.
+bool MPU9250Sensor::clearMotionInterrupt() { return false; }
+
 bool MPU9250Sensor::read(MotionSample &sample) {
   const xyzFloat acceleration = imu_.getGValues();
   const xyzFloat gyroscope = imu_.getGyrValues();

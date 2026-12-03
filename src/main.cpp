@@ -164,7 +164,7 @@ void updateConnectionsAndStatus() {
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
 void updatePowerManagement() {
   const MotionInterruptResult interruptResult = energy.updateMotionInterrupt(
-      sensor, hardwareIsrCounter, digitalRead(Config::Pins::BMI270_INT1) == HIGH, millis());
+      motion, hardwareIsrCounter, digitalRead(Config::Pins::BMI270_INT1) == HIGH, millis());
   if (interruptResult == MotionInterruptResult::Fault) {
     LOG_PRINTLN("[ENERGY] Motion interrupt unavailable; deep sleep disabled.");
   } else if (interruptResult == MotionInterruptResult::Restored) {
