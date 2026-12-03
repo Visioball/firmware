@@ -3,17 +3,24 @@
 #include <cmath>
 #include <limits>
 
+#include "Adafruit_NeoPixel.h"
 #include "Ball.h"
-#include "actuators/light/Light.h"
-#include "actuators/light/LED.h"
-#include "actuators/light/LEDPositions.h"
-#include "actuators/light/effects/LavaGlow.h"
-#include "actuators/light/effects/HorizontalSplit.h"
-#include "actuators/light/effects/SingleLED.h"
-#include "actuators/light/effects/Solid.h"
-#include "interfaces/IMotion.h"
-#include "interfaces/IMotionSensor.h"
+#include "light/Light.h"
+#include "light/LED.h"
+#include "light/LEDOutput.h"
+#include "light/LEDPositions.h"
+#include "light/effects/LavaGlow.h"
+#include "light/effects/HorizontalSplit.h"
+#include "light/effects/SingleLED.h"
+#include "light/effects/Solid.h"
+#include "light/effects/ChargingFlow.h"
+#include "sound/StatusSounds.h"
+#include "sound/soundfont/SoundFontMotion.h"
+#include "energy/Energy.h"
+#include "connections/CommunicationProtocol.h"
 #include "interfaces/ISound.h"
+#include "interfaces/IMotionInterrupt.h"
+#include "interfaces/IMotionSensor.h"
 #include "motion/Motion.h"
 
 class FakeLightOutput : public ILightOutput {
@@ -37,33 +44,77 @@ public:
   int showCount = 0;
 };
 
-// The firmware sound engine needs ESP32 hardware; Ball only needs ISound.
-class FakeSoundActuator : public ISound {
+class FakeSound : public ISound {
 public:
   bool update() override {
     ++updateCount;
+    if (observedOutput) showCountAtUpdate = observedOutput->showCount;
     return succeeds;
   }
   int updateCount = 0;
+  FakeLightOutput *observedOutput = nullptr;
+  int showCountAtUpdate = -1;
   bool succeeds = true;
 };
 
 class FakeMotion : public IMotion {
 public:
-  bool begin() override {
-    ++beginCount;
-    return beginSucceeds;
-  }
-  bool update() override {
-    ++updateCount;
-    return updateSucceeds;
-  }
+  bool begin() override { ++beginCount; return beginSucceeds; }
+  bool update() override { ++updateCount; return succeeds; }
+  const MotionState &state() const override { return motionState; }
 
+  MotionState motionState;
+  bool beginSucceeds = true;
+  bool succeeds = true;
   int beginCount = 0;
   int updateCount = 0;
-  bool beginSucceeds = true;
-  bool updateSucceeds = true;
 };
+
+class FakeLight : public ILight {
+public:
+  bool update() override { ++updateCount; return succeeds; }
+  bool succeeds = true;
+  int updateCount = 0;
+};
+
+class RecordingLightEffect : public ILightEffect {
+public:
+  bool update(LED &, const Spatial &, const MotionState &motion) const override {
+    observed = motion;
+    return true;
+  }
+  mutable MotionState observed;
+};
+
+void testBallInterfaces() {
+  FakeMotion motion;
+  FakeLight light;
+  FakeSound sound;
+  Ball ball(motion, light, sound);
+  motion.beginSucceeds = false;
+  assert(!ball.begin() && motion.beginCount == 1);
+  motion.beginSucceeds = true;
+  assert(ball.begin() && motion.beginCount == 2);
+  assert(ball.update());
+  assert(motion.updateCount == 1 && light.updateCount == 1 && sound.updateCount == 1);
+  sound.succeeds = false;
+  assert(!ball.update());
+  assert(light.updateCount == 2 && sound.updateCount == 2);
+  motion.succeeds = false;
+  assert(!ball.update());
+  assert(light.updateCount == 2 && sound.updateCount == 2);
+
+  FakeLightOutput output;
+  Orientation orientation;
+  Spatial spatial(orientation);
+  Light actualLight(output, spatial, motion, 1);
+  RecordingLightEffect effect;
+  motion.motionState.activityLevel = 0.75f;
+  actualLight.setEffect(effect);
+  actualLight.setEnabled(true);
+  assert(actualLight.update());
+  assert(effect.observed.activityLevel == 0.75f);
+}
 
 class FakeMotionSensor : public IMotionSensor {
 public:
@@ -88,19 +139,640 @@ public:
   MotionSample nextSample;
 };
 
+class FakeBatteryLevelMeter : public BatteryLevelMeter {
+public:
+  bool readLevel(uint8_t &percent) override {
+    ++readCount;
+    percent = level;
+    return succeeds;
+  }
+  uint8_t level = 0;
+  bool succeeds = true;
+  int readCount = 0;
+};
+
+class FakeMotionInterrupt : public IMotionInterrupt {
+public:
+  bool clearMotionInterrupt() override {
+    ++clearCount;
+    return succeeds;
+  }
+  bool succeeds = true;
+  int clearCount = 0;
+};
+
+void testLEDOutput() {
+  Adafruit_NeoPixel first(72);
+  Adafruit_NeoPixel second(36);
+  LEDOutput output(first, second, 36);
+
+  first.pixels[0] = 1;
+  second.pixels[0] = 1;
+  output.begin();
+  assert(first.beginCount == 1 && second.beginCount == 1);
+  assert(first.showCount == 1 && second.showCount == 1);
+  assert(first.pixels[0] == 0 && second.pixels[0] == 0);
+  first.showCount = second.showCount = 0;
+
+  for (size_t i = 0; i < 72; ++i) {
+    const Color color{static_cast<uint8_t>(i + 1), 2, 3, 4};
+    output.setPixel(i, color);
+    const uint32_t expected = first.Color(color.red, color.green, color.blue, color.white);
+    assert(first.pixels[i] == expected);
+    if (i < 36) {
+      assert(second.pixels[i] == 0);
+    } else {
+      assert(second.pixels[i - 36] == expected);
+    }
+  }
+  output.setBrightness(42);
+  output.show();
+  assert(first.brightness == 42 && second.brightness == 42);
+  assert(first.showCount == 1 && second.showCount == 1);
+  output.clear();
+  for (uint32_t pixel : first.pixels) assert(pixel == 0);
+  for (uint32_t pixel : second.pixels) assert(pixel == 0);
+
+  Adafruit_NeoPixel single(72);
+  LEDOutput singleOutput(single);
+  singleOutput.begin();
+  assert(single.beginCount == 1 && single.showCount == 1);
+  single.showCount = 0;
+  singleOutput.setPixel(71, {1, 2, 3, 4});
+  assert(single.pixels[71] == single.Color(1, 2, 3, 4));
+  singleOutput.show();
+  assert(single.showCount == 1 && second.showCount == 1);
+}
+
+void testRollingSpeed() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {180, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  float speed = -1;
+  float direction = 2;
+  assert(!motion.getRollingSpeed(speed) && speed == -1);
+  assert(!motion.getRollingDirection(direction) && direction == 2);
+  assert(motion.begin());
+  assert(motion.update());
+  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 3.14159265f) < 0.001f);
+  assert(motion.getRollingDirection(direction) && std::fabs(direction + 1.0f) < 0.001f);
+
+  sensor.nextSample.gyroscope = {-180, 0, 0};
+  sensor.nextSample.timestampMs = 0;
+  assert(motion.update());
+  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 3.14159265f) < 0.001f);
+  assert(motion.getRollingDirection(direction) && std::fabs(direction) < 0.001f);
+
+  sensor.nextSample.gyroscope = {0, 0, 180};
+  sensor.nextSample.timestampMs = 0;
+  for (int i = 0; i < 30; ++i) {
+    sensor.nextSample.timestampMs = 0;
+    assert(motion.update());
+  }
+  assert(motion.getRollingSpeed(speed) && speed < 0.001f);
+  assert(!motion.getRollingDirection(direction));
+
+  sensor.readSucceeds = false;
+  assert(!motion.update());
+  speed = -1;
+  assert(!motion.getRollingSpeed(speed) && speed == -1);
+  assert(!motion.getRollingDirection(direction));
+
+  sensor.readSucceeds = true;
+  sensor.nextSample.acceleration = {1, 0, 0};
+  sensor.nextSample.gyroscope = {180, 0, 0};
+  assert(motion.update());
+  assert(motion.getRollingSpeed(speed) && speed < 0.001f);
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {0, 180, 0};
+  assert(motion.update());
+  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.5f * 3.14159265f) < 0.001f);
+  sensor.nextSample.timestampMs = 0;
+  assert(motion.update());
+  assert(motion.getRollingSpeed(speed) && std::fabs(speed - 0.75f * 3.14159265f) < 0.001f);
+}
+
+void testLinearAcceleration() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  float acceleration = -1.0f;
+  assert(!motion.getLinearAcceleration(acceleration));
+  assert(motion.begin() && motion.update());
+  assert(motion.getLinearAcceleration(acceleration) && acceleration < 0.001f);
+
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.acceleration = {0.15f, 0, 1};
+  assert(motion.update());
+  assert(motion.getLinearAcceleration(acceleration) &&
+         std::fabs(acceleration - 0.15f) < 0.001f);
+  SoundFontMotion audio;
+  audio.setMotion(motion.state());
+  assert(audio.intervalSeconds() < 0.32f);
+  assert(audio.advance(1.0f / (audio.intervalSeconds() * 1000.0f)));
+  Spatial spatial(orientation);
+  FakeLightOutput output;
+  Light light(output, spatial, motion, 1);
+  RecordingLightEffect effect;
+  light.setEffect(effect);
+  light.setEnabled(true);
+  assert(light.update());
+  assert(effect.observed.linearAccelerationValid && effect.observed.movementStarted);
+  assert(effect.observed.activityLevel == motion.state().activityLevel);
+
+  sensor.nextSample.acceleration = {0, 0, std::numeric_limits<float>::quiet_NaN()};
+  assert(motion.update());
+  assert(!motion.getLinearAcceleration(acceleration));
+  sensor.readSucceeds = false;
+  assert(!motion.update());
+  assert(!motion.getLinearAcceleration(acceleration));
+
+  sensor.readSucceeds = true;
+  sensor.nextSample.acceleration = {1, 0, 0};
+  assert(motion.update());
+  assert(motion.getLinearAcceleration(acceleration) && acceleration < 0.001f);
+}
+
+void testSoundFontMotion() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  assert(motion.begin() && motion.update());
+  SoundFontMotion idle;
+  idle.setMotion(motion.state());
+  assert(std::fabs(idle.intervalSeconds() - 1.6f) < 0.001f);
+  assert(idle.note(0) == 48 && idle.note(4) == 57);
+  for (int percent : {80, 120}) {
+    idle.setNextInterval(percent);
+    int elapsed = 1;
+    while (!idle.advance(1.0f / (idle.intervalSeconds() * 1000.0f))) {
+      assert(++elapsed <= percent * 16 + 2);
+    }
+    assert(elapsed >= percent * 16 - 2);
+  }
+
+  float previousInterval = 1.7f;
+  int previousStrikes = 0;
+  for (float speed : {0.0f, 3.0f, 6.0f, 12.0f, 24.0f}) {
+    assert(motion.begin());
+    sensor.nextSample.timestampMs = 0;
+    sensor.nextSample.gyroscope = {0, speed * 57.2957795f, 0};
+    assert(motion.update());
+    SoundFontMotion rate;
+    rate.setMotion(motion.state());
+    assert(rate.intervalSeconds() < previousInterval);
+    previousInterval = rate.intervalSeconds();
+    int strikes = 0;
+    for (int sample = 0; sample < 10000; ++sample) {
+      if (rate.advance(1.0f / (rate.intervalSeconds() * 1000.0f))) {
+        ++strikes;
+        rate.setNextInterval(100);
+      }
+    }
+    const int expected = static_cast<int>(10.0f / rate.intervalSeconds());
+    assert(strikes >= expected - 1 && strikes <= expected + 1);
+    assert(strikes > previousStrikes);
+    previousStrikes = strikes;
+  }
+
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {0, 57.2957795f, 0};
+  assert(motion.update());
+  SoundFontMotion notes;
+  notes.setMotion(motion.state());
+  const int slowNote = notes.note(0);
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {0, 2.0f * 57.2957795f, 0};
+  assert(motion.update());
+  notes.setMotion(motion.state());
+  assert(notes.note(0) > slowNote);
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope = {24.0f * 57.2957795f, 0, 0};
+  assert(motion.update());
+  notes.setMotion(motion.state());
+  const int oppositeNote = notes.note(0);
+  assert(motion.begin());
+  sensor.nextSample.timestampMs = 0;
+  sensor.nextSample.gyroscope.x = -24.0f * 57.2957795f;
+  assert(motion.update());
+  notes.setMotion(motion.state());
+  assert(notes.note(0) > oppositeNote && notes.note(4) == 81);
+
+  assert(motion.begin());
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  sensor.nextSample.timestampMs = 0;
+  assert(motion.update());
+  sensor.nextSample.acceleration = {0.15f, 0, 1};
+  sensor.nextSample.timestampMs = 1;
+  assert(motion.update());
+  assert(motion.state().movementStarted && motion.state().activityLevel > 0.0f);
+  SoundFontMotion acceleration;
+  acceleration.setMotion(motion.state());
+  assert(acceleration.intervalSeconds() < 0.32f);
+  assert(acceleration.note(0) == 48 && acceleration.note(4) == 57);
+  assert(acceleration.advance(1.0f / (acceleration.intervalSeconds() * 1000.0f)));
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.timestampMs = 151;
+  assert(motion.update());
+  const float decayingLevel = motion.state().activityLevel;
+  assert(decayingLevel > 0.0f && !motion.state().movementStarted);
+  sensor.nextSample.timestampMs = 1501;
+  assert(motion.update());
+  assert(motion.state().activityLevel < decayingLevel);
+  sensor.readSucceeds = false;
+  assert(!motion.update());
+  assert(!motion.state().rollingSpeedValid && motion.state().activityLevel == 0.0f);
+}
+
+void testLightStatusLifecycle() {
+  FakeMotionSensor sensor;
+  sensor.nextSample.acceleration = {0, 0, 1};
+  sensor.nextSample.gyroscope = {0, 0, 0};
+  Orientation orientation;
+  Motion motion(sensor, orientation);
+  assert(motion.begin() && motion.update());
+  Spatial spatial(orientation);
+  FakeLightOutput output;
+  Light light(output, spatial, motion, 72);
+  std::array<Vector3, 72> positions;
+  positions.fill({0, 0, 1});
+  assert(light.begin(positions.data(), false));
+  LightSettings settings;
+  settings.enabled = false;
+  settings.intensity = 77;
+  settings.red = 12;
+  settings.green = 34;
+  settings.blue = 56;
+  light.setSettings(settings);
+
+  light.updateStatus(false, false, 500);
+  assert(light.isEnabled() && light.update());
+  assert(output.pixels[12].blue > 0 && output.pixels[17].blue > 0);
+  assert(output.pixels[63].blue == 0 && output.pixels[1].green == 0);
+  light.updateStatus(true, false, 500);
+  assert(light.update());
+  assert(output.pixels[1].green > 0 && output.pixels[12].blue > 0);
+  light.updateStatus(true, true, 500);
+  assert(light.update());
+  assert(output.pixels[1].green > 0 && output.pixels[12].blue == 0);
+  light.applySettings(true);
+  light.updateStatus(false, true, 600);
+  assert(!light.isEnabled() && light.update());
+  for (const Color &pixel : output.pixels) {
+    assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
+  }
+  assert(!light.settings().enabled && light.settings().intensity == 77);
+
+  settings.enabled = true;
+  light.setSettings(settings);
+  light.updateStatus(false, true, 700);
+  assert(light.update());
+  assert(output.pixels[0].red == 12 && output.pixels[0].green == 34 &&
+         output.pixels[0].blue == 56);
+  light.applySettings(false);
+  assert(!light.isEnabled());
+  light.renderStartupBatteryLevel(50, 250);
+  assert(output.brightness == 77);
+  assert(output.pixels[0].red == 255 && output.pixels[0].green == 255);
+  assert(output.pixels[63].red == 0 && output.pixels[63].green == 0);
+  light.clear();
+  for (const Color &pixel : output.pixels) {
+    assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
+  }
+
+  constexpr size_t BLE_PATHS[][3] = {
+      {12, 13, 14}, {17, 16, 15}, {39, 40, 41}, {44, 43, 42},
+  };
+  constexpr size_t CHARGE_PATHS[][3] = {
+      {2, 1, 0}, {6, 7, 8}, {18, 19, 20}, {23, 22, 21},
+  };
+  const uint32_t bleTimes[] = {500, 1000, 1500};
+  for (size_t step = 0; step < 3; ++step) {
+    light.updateStatus(false, false, bleTimes[step]);
+    assert(light.update());
+    for (const auto &path : BLE_PATHS) {
+      assert(output.pixels[path[step]].blue > output.pixels[path[(step + 1) % 3]].blue);
+      assert(output.pixels[path[step]].blue > output.pixels[path[(step + 2) % 3]].blue);
+    }
+    for (size_t id = 0; id < output.pixels.size(); ++id) {
+      bool inPath = false;
+      for (const auto &path : BLE_PATHS) {
+        for (size_t pathLed : path) inPath |= id == pathLed;
+      }
+      if (!inPath) assert(output.pixels[id].blue == 0);
+      assert(output.pixels[id].red == 0 && output.pixels[id].green == 0);
+    }
+  }
+  light.updateStatus(false, false, 0);
+  assert(light.update());
+  for (const Color &pixel : output.pixels) assert(pixel.blue == 0);
+  for (uint32_t time = 0; time < 2000; time += 10) {
+    light.updateStatus(false, false, time);
+    assert(light.update());
+    for (size_t step = 0; step < 3; ++step) {
+      for (const auto &path : BLE_PATHS) {
+        assert(output.pixels[path[step]].blue == output.pixels[BLE_PATHS[0][step]].blue);
+      }
+    }
+  }
+
+  for (size_t step = 0; step < 4; ++step) {
+    light.updateStatus(true, true, static_cast<uint32_t>(step * 500));
+    assert(light.update());
+    for (const auto &path : CHARGE_PATHS) {
+      assert(output.pixels[path[step % 3]].green == 255);
+      assert(output.pixels[path[step % 3]].green > output.pixels[path[(step + 1) % 3]].green);
+      assert(output.pixels[path[step % 3]].green > output.pixels[path[(step + 2) % 3]].green);
+    }
+    for (size_t id = 9; id <= 11; ++id) {
+      assert(output.pixels[id].red == 0 && output.pixels[id].green == 0 &&
+             output.pixels[id].blue == 0 && output.pixels[id].white == 0);
+    }
+  }
+  light.updateStatus(true, true, 1499);
+  assert(light.update());
+  const uint8_t beforeWrap = output.pixels[2].green;
+  light.updateStatus(true, true, 1500);
+  assert(light.update());
+  assert(output.pixels[2].green - beforeWrap <= 1);
+}
+
+void testStartupBatteryIndicator() {
+  constexpr size_t CHARGING_LEDS[] = {0, 1, 2, 6, 7, 8, 18, 19, 20, 21, 22, 23};
+  for (size_t id = 0; id < 72; ++id) {
+    bool chargingLed = false;
+    for (size_t expected : CHARGING_LEDS) chargingLed |= id == expected;
+    const Color full = ChargingFlow::startupBatteryColor(id, 100, 250);
+    assert(full.red == 0 && full.green == (chargingLed ? 255 : 0));
+    assert(full.blue == 0 && full.white == 0);
+    const Color empty = ChargingFlow::startupBatteryColor(id, 0, 250);
+    assert(empty.red == (chargingLed ? 255 : 0) && empty.green == 0);
+  }
+  const Color half = ChargingFlow::startupBatteryColor(0, 50, 250);
+  assert(half.red == 255 && half.green == 255);
+  assert(ChargingFlow::startupBatteryColor(0, 25, 250).green == 128);
+  assert(ChargingFlow::startupBatteryColor(0, 75, 250).red == 128);
+  uint8_t previous = 0;
+  for (uint32_t elapsed = 0; elapsed <= 250; elapsed += 10) {
+    const Color color = ChargingFlow::startupBatteryColor(0, 100, elapsed);
+    assert(color.green >= previous && color.green - previous <= 17);
+    assert(color.green == ChargingFlow::startupBatteryColor(0, 100, 500 - elapsed).green);
+    previous = color.green;
+  }
+  assert(ChargingFlow::startupBatteryColor(0, 100, 0).green == 0);
+  assert(ChargingFlow::startupBatteryColor(0, 100, 500).green == 0);
+}
+
+void testStatusSoundEvents() {
+  StatusSoundEvents events;
+  assert(events.update(false, false, true, 80, 0) == 0);
+  assert(events.update(true, true, true, 80, 100) ==
+         statusSoundFlag(StatusSound::BluetoothConnected));
+  assert(events.update(false, true, true, 80, 200) == 0);
+  assert(events.update(true, true, true, 80, 250) == 0);
+  assert(events.update(true, true, true, 80, 549) == 0);
+  assert(events.update(true, false, true, 80, 550) ==
+         (statusSoundFlag(StatusSound::ChargerConnected) |
+          statusSoundFlag(StatusSound::BluetoothDisconnected)));
+  assert(events.update(true, false, true, 80, 900) == 0);
+  assert(events.update(false, false, true, 80, 1000) == 0);
+  assert(events.update(false, false, true, 80, 1299) == 0);
+  assert(events.update(false, false, true, 80, 1300) ==
+         statusSoundFlag(StatusSound::ChargerDisconnected));
+
+  StatusSoundEvents bootOnCharger;
+  assert(bootOnCharger.update(true, false, true, 5, 0) == 0);
+  assert(bootOnCharger.update(true, false, true, 5, 10000) == 0);
+  assert(!bootOnCharger.warningEnabled());
+
+  StatusSoundEvents battery;
+  const uint8_t warning = statusSoundFlag(StatusSound::LowBattery);
+  assert(battery.update(false, false, false, 0, 0) == 0);
+  assert(battery.update(false, false, true, 11, 100) == 0);
+  assert(battery.update(false, false, true, 10, 200) == warning);
+  assert(battery.update(false, false, true, 10, 10199) == 0);
+  assert(battery.update(false, false, true, 10, 10200) == warning);
+  assert(battery.update(false, false, true, 15, 20200) == warning);
+  assert(battery.update(false, false, true, 16, 30200) == 0);
+  assert(!battery.warningEnabled());
+  assert(battery.update(false, false, true, 11, 40200) == 0);
+  assert(battery.update(false, false, true, 9, 50200) == warning);
+  assert(battery.update(true, false, true, 9, 50201) == 0);
+  assert(!battery.warningEnabled());
+  assert(battery.update(true, false, true, 9, 50501) ==
+         statusSoundFlag(StatusSound::ChargerConnected));
+  assert(battery.update(false, false, true, 9, 51000) == 0);
+  assert(battery.update(false, false, true, 9, 51300) ==
+         (statusSoundFlag(StatusSound::ChargerDisconnected) | warning));
+  assert(battery.update(false, false, false, 0, 61300) == 0);
+  assert(!battery.warningEnabled());
+
+  StatusSoundEvents rollover;
+  assert(rollover.update(false, false, true, 5, UINT32_MAX - 1000) == warning);
+  assert(rollover.update(false, false, true, 5, 8998) == 0);
+  assert(rollover.update(false, false, true, 5, 8999) == warning);
+}
+
+void testStatusSoundSequence() {
+  StatusSoundSequence sequence;
+  assert(sequence.enqueue(StatusSound::Startup));
+  assert(sequence.enqueue(StatusSound::BluetoothConnected));
+  assert(sequence.busy());
+  assert(sequence.update(0).midi == 72);
+  assert(sequence.update(89).midi == -1);
+  assert(sequence.update(90).release);
+  assert(sequence.update(140).midi == 76);
+  assert(sequence.update(280).midi == 79);
+  assert(sequence.update(420).midi == 84);
+  assert(sequence.update(680).release);
+  assert(sequence.update(979).midi == -1);
+  assert(sequence.busy());
+  sequence.update(980);
+  assert(sequence.busy());
+  assert(sequence.update(981).midi == 74);
+  assert(sequence.update(1111).midi == 81);
+  sequence.update(1671);
+  assert(!sequence.busy());
+
+  assert(sequence.enqueue(StatusSound::LowBattery));
+  assert(sequence.update(2000).midi == 67);
+  assert(sequence.enqueue(StatusSound::LowBattery));
+  assert(sequence.enqueue(StatusSound::ChargerConnected));
+  sequence.cancelLowBattery();
+  const auto next = sequence.update(2010);
+  assert(next.release && next.midi == 72);
+  sequence.update(2750);
+  assert(!sequence.busy());
+
+  StatusSoundSequence full;
+  for (int i = 0; i < 8; ++i) assert(full.enqueue(StatusSound::BluetoothConnected));
+  assert(!full.enqueue(StatusSound::ChargerConnected));
+
+  StatusSoundSequence rollover;
+  assert(rollover.enqueue(StatusSound::BluetoothDisconnected));
+  assert(rollover.update(UINT32_MAX - 99).midi == 81);
+  assert(rollover.update(70).midi == 74);
+  rollover.update(630);
+  assert(!rollover.busy());
+}
+
 int main() {
+  testBallInterfaces();
+  testLightStatusLifecycle();
+  testStartupBatteryIndicator();
+  testStatusSoundEvents();
+  testStatusSoundSequence();
+  testLEDOutput();
+  testRollingSpeed();
+  testLinearAcceleration();
+  testSoundFontMotion();
+  CommunicationProtocol::DeviceStatus status;
+  status.lightEnabled = true;
+  status.lightIntensity = 128;
+  status.audioPlaying = true;
+  status.audioVolume = 42;
+  status.charging = true;
+  auto packet = CommunicationProtocol::encode(status);
+  assert((packet == std::array<uint8_t, 6>{2, 3, 128, 42, 0, 255}));
+  status.batteryAvailable = true;
+  status.batteryLevel = 75;
+  status.chargingAvailable = true;
+  packet = CommunicationProtocol::encode(status);
+  status.audioModeIndex = 4;
+  packet = CommunicationProtocol::encode(status);
+  assert((packet == std::array<uint8_t, 6>{2, 31, 128, 42, 75, 4}));
+  assert(BatteryLevelMeter::estimateSingleCellPercent(2900) == 0);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(3000) == 0);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(3750) == 40);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(4200) == 100);
+  assert(BatteryLevelMeter::estimateSingleCellPercent(4300) == 100);
+
+  Energy withoutBatteryMeter;
+  uint8_t unavailableLevel = 42;
+  assert(!withoutBatteryMeter.getBatteryLevel(unavailableLevel) && unavailableLevel == 42);
+  assert(withoutBatteryMeter.updateBleConnection(true, false, 0));
+  assert(!withoutBatteryMeter.updateBleConnection(true, false, 0));
+  assert(withoutBatteryMeter.updateBleConnection(false, false, 0));
+  assert(!withoutBatteryMeter.shouldSleep(Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.setPowerSavingEnabled(true, 100);
+  assert(!withoutBatteryMeter.shouldSleep(100 + Config::Energy::INACTIVITY_MS - 1));
+  assert(withoutBatteryMeter.shouldSleep(100 + Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.recordActivity(100 + Config::Energy::INACTIVITY_MS);
+  assert(!withoutBatteryMeter.shouldSleep(100 + Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.updateBleConnection(true, false, 100);
+  assert(!withoutBatteryMeter.shouldSleep(100 + 2 * Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.updateBleConnection(false, false, 100);
+  withoutBatteryMeter.setPowerSavingEnabled(false, 200);
+  assert(!withoutBatteryMeter.shouldSleep(200 + Config::Energy::INACTIVITY_MS));
+  withoutBatteryMeter.setPowerSavingEnabled(true, UINT32_MAX - 100);
+  assert(!withoutBatteryMeter.shouldSleep(Config::Energy::INACTIVITY_MS - 102));
+  assert(withoutBatteryMeter.shouldSleep(Config::Energy::INACTIVITY_MS - 101));
+
+  Energy connectionEnergy;
+  connectionEnergy.setPowerSavingEnabled(true, 0);
+  assert(connectionEnergy.updateBleConnection(true, false, 100));
+  assert(connectionEnergy.updateBleConnection(false, true, 200));
+  const uint32_t lostTimeout = Config::Energy::LOST_CONNECTION_INACTIVITY_MS;
+  assert(!connectionEnergy.shouldSleep(200 + lostTimeout - 1));
+  assert(connectionEnergy.shouldSleep(200 + lostTimeout));
+  const uint32_t movedAt = 200 + lostTimeout - 100;
+  connectionEnergy.recordActivity(movedAt);
+  assert(!connectionEnergy.shouldSleep(movedAt + lostTimeout - 1));
+  assert(connectionEnergy.shouldSleep(movedAt + lostTimeout));
+  assert(connectionEnergy.updateBleConnection(true, false, movedAt + lostTimeout));
+  assert(!connectionEnergy.shouldSleep(movedAt + 2 * lostTimeout));
+  assert(connectionEnergy.updateBleConnection(false, false, movedAt + lostTimeout + 100));
+  assert(connectionEnergy.shouldSleep(movedAt + lostTimeout + Config::Energy::INACTIVITY_MS));
+
+  Energy rolloverEnergy;
+  rolloverEnergy.setPowerSavingEnabled(true, UINT32_MAX - 100);
+  rolloverEnergy.updateBleConnection(true, false, UINT32_MAX - 100);
+  rolloverEnergy.updateBleConnection(false, true, UINT32_MAX - 100);
+  assert(!rolloverEnergy.shouldSleep(Config::Energy::LOST_CONNECTION_INACTIVITY_MS - 102));
+  assert(rolloverEnergy.shouldSleep(Config::Energy::LOST_CONNECTION_INACTIVITY_MS - 101));
+
+  FakeMotionInterrupt interrupt;
+  Energy motionEnergy;
+  motionEnergy.beginMotionMonitoring(0, 0);
+  const uint32_t idleTimeout = Config::Energy::INACTIVITY_MS;
+  const uint32_t retryTimeout = Config::Energy::INTERRUPT_RETRY_MS;
+  assert(motionEnergy.shouldSleep(idleTimeout));
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 1, true, idleTimeout) ==
+         MotionInterruptResult::Unchanged);
+  assert(interrupt.clearCount == 1 && !motionEnergy.shouldSleep(2 * idleTimeout - 1));
+  interrupt.succeeds = false;
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 2, true, 2 * idleTimeout) ==
+         MotionInterruptResult::Fault);
+  assert(!motionEnergy.shouldSleep(3 * idleTimeout));
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 2, true, 2 * idleTimeout + retryTimeout - 1) ==
+         MotionInterruptResult::Unchanged);
+  assert(interrupt.clearCount == 2);
+  interrupt.succeeds = true;
+  assert(motionEnergy.updateMotionInterrupt(interrupt, 2, true, 2 * idleTimeout + retryTimeout) ==
+         MotionInterruptResult::Restored);
+  assert(!motionEnergy.shouldSleep(3 * idleTimeout + retryTimeout - 1) &&
+         motionEnergy.shouldSleep(3 * idleTimeout + retryTimeout));
+
+  FakeBatteryLevelMeter batteryMeter;
+  Energy energy(batteryMeter);
+  uint8_t batteryLevel = 42;
+  assert(energy.getBatteryLevel(batteryLevel) && batteryLevel == 0);
+  batteryMeter.level = 100;
+  assert(energy.getBatteryLevel(batteryLevel) && batteryLevel == 100);
+  batteryMeter.level = 101;
+  assert(!energy.getBatteryLevel(batteryLevel) && batteryLevel == 100);
+  batteryMeter.succeeds = false;
+  batteryMeter.level = 25;
+  assert(!energy.getBatteryLevel(batteryLevel) && batteryLevel == 100);
+
+  batteryMeter.succeeds = true;
+  batteryMeter.level = 25;
+  const int initialReads = batteryMeter.readCount;
+  const uint32_t batteryRefresh = Config::Energy::BATTERY_REFRESH_MS;
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100) && batteryLevel == 25);
+  batteryMeter.level = 50;
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100 + batteryRefresh - 1) && batteryLevel == 25);
+  assert(batteryMeter.readCount == initialReads + 1);
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100 + batteryRefresh) && batteryLevel == 50);
+  batteryMeter.succeeds = false;
+  assert(!energy.getCachedBatteryLevel(batteryLevel, 100 + 2 * batteryRefresh) && batteryLevel == 50);
+  batteryMeter.succeeds = true;
+  assert(!energy.getCachedBatteryLevel(batteryLevel, 100 + 3 * batteryRefresh - 1) && batteryLevel == 50);
+  assert(energy.getCachedBatteryLevel(batteryLevel, 100 + 3 * batteryRefresh) && batteryLevel == 50);
+
   FakeMotionSensor sensor;
   Orientation orientationEstimate;
   Motion motion(sensor, orientationEstimate);
   Spatial spatial(orientationEstimate);
   FakeLightOutput output;
-  Light light(output, spatial, 45);
-  FakeSoundActuator sound;
+  Light light(output, spatial, motion, 45);
+  FakeSound sound;
   Ball ball(motion, light, sound);
   Color red;
   red.red = 255;
   red.white = 42;
   Solid solid(red);
+
+  FakeLightOutput limitedOutput;
+  Light limitedLight(limitedOutput, spatial, motion, 1);
+  limitedLight.setEffect(solid);
+  limitedLight.setEnabled(true);
+  for (const auto &sample : std::array<std::array<uint8_t, 2>, 6>{{
+           {{0, 0}}, {{1, 0}}, {{40, 16}}, {{128, 50}}, {{254, 100}}, {{255, 100}}
+       }}) {
+    limitedLight.setLevel(sample[0]);
+    assert(limitedLight.update());
+    assert(limitedOutput.brightness == sample[1]);
+  }
 
   Quaternion orientation;
   Vector3 position;
@@ -121,40 +793,40 @@ int main() {
   LavaGlow lavaGlow;
   LED lavaPixel;
   lavaGlow.setControls(0.0f, -90.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const Color redGlow = lavaPixel.color;
   assert(redGlow.red > 0 && redGlow.green == 0 && redGlow.blue == 0);
 
   lavaGlow.setControls(0.0f, 90.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   assert(lavaPixel.color.red > 0 && lavaPixel.color.green > 0);
 
   lavaGlow.setControls(-90.0f, 0.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int lowIntensity =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   lavaGlow.setControls(90.0f, 0.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int highIntensity =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   assert(lowIntensity > 0 && highIntensity > lowIntensity);
 
   lavaGlow.setControls(0.0f, 0.0f, 0.0f, 0);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int firstGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   lavaGlow.setControls(0.0f, 0.0f, 0.0f, 1000);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int laterGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   assert(firstGlow != laterGlow);
 
   lavaGlow.setControls(0.0f, 0.0f, 0.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int slowGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   lavaGlow.setControls(0.0f, 0.0f, 90.0f, 500);
-  assert(lavaGlow.update(lavaPixel, spatial));
+  assert(lavaGlow.update(lavaPixel, spatial, motion.state()));
   const unsigned int fastGlow =
       lavaPixel.color.red + lavaPixel.color.green + lavaPixel.color.blue;
   assert(slowGlow != fastGlow);
@@ -168,7 +840,7 @@ int main() {
   light.setLevel(15);
   assert(light.update());
   assert(output.showCount == 2);
-  assert(output.brightness == 15);
+  assert(output.brightness == 6);
   for (size_t i = 0; i < output.pixels.size(); ++i) {
     assert(output.pixels[i].red == (i < 45 ? 255 : 0));
     assert(output.pixels[i].white == (i < 45 ? 42 : 0));
@@ -190,12 +862,12 @@ int main() {
     assert(pixel.red == 0 && pixel.white == 0);
   }
 
-  Light allLeds(output, spatial, 72);
+  Light allLeds(output, spatial, motion, 72);
   allLeds.setEffect(solid);
   allLeds.setEnabled(true);
   assert(allLeds.update());
   assert(output.pixels[71].red == 255);
-  Light tooMany(output, spatial, 73);
+  Light tooMany(output, spatial, motion, 73);
   assert(!tooMany.update());
 
   assert(sound.update());
@@ -207,7 +879,11 @@ int main() {
   light.setEffect(solid);
   light.setEnabled(true);
   const int previousShows = output.showCount;
-  assert(ball.update());
+  sound.observedOutput = &output;
+  assert(ball.updateMotion());
+  assert(sound.updateCount == 0 && output.showCount == previousShows);
+  assert(ball.updateOutputs());
+  assert(sound.showCountAtUpdate == previousShows);
   assert(output.showCount == previousShows + 1);
   assert(sound.updateCount == 1);
 
@@ -273,7 +949,7 @@ int main() {
   assert(std::fabs(world.z + 1.0f) < 0.001f);
 
   FakeLightOutput orientationOutput;
-  Light orientationLight(orientationOutput, orientationSpatial, 2);
+  Light orientationLight(orientationOutput, orientationSpatial, orientationMotion, 2);
   HorizontalSplit orientationSplit(red, Color{});
   orientationLight.setEffect(orientationSplit);
   orientationLight.setEnabled(true);
@@ -314,7 +990,7 @@ int main() {
   Motion mappedMotion(mappedSensor, mappedOrientation);
   Spatial mappedSpatial(mappedOrientation);
   FakeLightOutput mappedOutput;
-  Light mappedLight(mappedOutput, mappedSpatial, LED_POSITION_COUNT);
+  Light mappedLight(mappedOutput, mappedSpatial, mappedMotion, LED_POSITION_COUNT);
   SingleLED singleLED(LED_POSITIONS, LED_POSITION_COUNT, red);
   HorizontalSplit mappedSplit(red, Color{});
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
@@ -349,7 +1025,7 @@ int main() {
   const uint8_t expectedWhite[] = {0, 0, 31, 100, 169, 200, 200};
   for (size_t i = 0; i < 7; ++i) {
     fadingLed.position.z = fadeHeights[i];
-    assert(fadingSplit.update(fadingLed, mappedSpatial));
+    assert(fadingSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
     assert(fadingLed.color.red == expectedRed[i]);
     assert(fadingLed.color.green == expectedGreen[i]);
     assert(fadingLed.color.blue == 64);
@@ -358,12 +1034,12 @@ int main() {
   const float lowerHeights[] = {-1.0f, -0.15f, -0.019f, -0.001f, 0.0f};
   for (float height : lowerHeights) {
     fadingLed.position.z = height;
-    assert(mappedSplit.update(fadingLed, mappedSpatial));
+    assert(mappedSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
     assert(fadingLed.color.red == 0 && fadingLed.color.green == 0);
     assert(fadingLed.color.blue == 0 && fadingLed.color.white == 0);
   }
   fadingLed.hasPosition = false;
-  assert(!fadingSplit.update(fadingLed, mappedSpatial));
+  assert(!fadingSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
 
   mappedSensor.nextSample.acceleration.z = 2.0f;
   mappedSensor.nextSample.gyroscope.x = 80.0f;
@@ -394,25 +1070,4 @@ int main() {
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i < 9 ? 255 : 0));
   }
-
-  FakeMotion fakeMotion;
-  Ball fakeBall(fakeMotion, mappedLight, sound);
-  fakeMotion.beginSucceeds = false;
-  assert(!fakeBall.begin());
-  fakeMotion.beginSucceeds = true;
-  assert(fakeBall.begin());
-  assert(fakeMotion.beginCount == 2);
-
-  fakeMotion.updateSucceeds = false;
-  sound.updateCount = 0;
-  const int showsBeforeFailedMotion = mappedOutput.showCount;
-  assert(!fakeBall.update());
-  assert(fakeMotion.updateCount == 1);
-  assert(mappedOutput.showCount == showsBeforeFailedMotion);
-  assert(sound.updateCount == 0);
-
-  fakeMotion.updateSucceeds = true;
-  assert(fakeBall.update());
-  assert(fakeMotion.updateCount == 2);
-  assert(sound.updateCount == 1);
 }
