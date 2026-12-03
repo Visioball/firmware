@@ -39,7 +39,7 @@ public:
   const LightSettings &settings() const { return settings_; }
   void setSettings(const LightSettings &settings);
   void applySettings(bool connectionAllowsLight);
-  void updateStatus(bool charging, bool connected, uint32_t now);
+  void updateStatus(bool charging, uint32_t now);
   void renderStartupBatteryLevel(uint8_t percent, uint32_t elapsedMs);
 #ifdef ARDUINO
   void showStartupBatteryLevel(uint8_t percent);

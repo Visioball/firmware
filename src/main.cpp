@@ -154,7 +154,7 @@ void updateConnectionsAndStatus() {
 #endif
   bleController.updateConnection(millis());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-  light.updateStatus(charging, bleClientConnected(), millis());
+  light.updateStatus(charging, millis());
 #endif
   publishDeviceStatus(status);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11

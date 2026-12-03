@@ -33,11 +33,10 @@ void Light::applySettings(bool connectionAllowsLight) {
   horizontalSplit_.setTopColor({settings_.red, settings_.green, settings_.blue, 0});
 }
 
-void Light::updateStatus(bool charging, bool connected, uint32_t now) {
+void Light::updateStatus(bool charging, uint32_t now) {
   chargingFlow_.setFrameTime(now);
-  if (charging || !connected) {
+  if (charging) {
     chargingFlow_.setCharging(charging);
-    chargingFlow_.setNfcIndicator(!connected);
     setEffect(chargingFlow_);
     setEnabled(true);
     return;
