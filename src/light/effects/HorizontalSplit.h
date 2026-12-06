@@ -5,7 +5,12 @@
 
 class HorizontalSplit : public ILightEffect {
 public:
-  HorizontalSplit(const Color &topColor, const Color &bottomColor);
+  HorizontalSplit(
+      const Color &topColor = Color{},
+      const Color &bottomColor);
+  
+  
+  
   void setTopColor(const Color &color) { topColor_ = color; }
   bool update(LED &led, const Spatial &spatial, const MotionState &motion) const override;
 

@@ -6,15 +6,13 @@
 namespace {
 constexpr float FADE_WIDTH = 0.15f;
 
-uint8_t blendChannel(uint8_t bottom, uint8_t top, float mix) {
-  return static_cast<uint8_t>(bottom + (top - bottom) * mix + 0.5f);
-}
-}
+
 
 HorizontalSplit::HorizontalSplit(const Color &topColor,
                                  const Color &bottomColor)
     : topColor_(topColor), bottomColor_(bottomColor) {}
 
+    
 bool HorizontalSplit::update(LED &led, const Spatial &spatial, const MotionState &) const {
   float up;
   if (!led.hasPosition || !spatial.getUpValue(led.position, up)) {
@@ -35,4 +33,9 @@ bool HorizontalSplit::update(LED &led, const Spatial &spatial, const MotionState
     };
   }
   return true;
+}
+
+uint8_t blendChannel(uint8_t bottom, uint8_t top, float mix) {
+  return static_cast<uint8_t>(bottom + (top - bottom) * mix + 0.5f);
+}
 }

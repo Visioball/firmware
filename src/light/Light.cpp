@@ -6,11 +6,13 @@
 #endif
 
 Light::Light(ILightOutput &output, const Spatial &spatial, const IMotion &motion, size_t activeLedCount)
-    : output_(output), spatial_(spatial), motion_(motion), activeLedCount_(activeLedCount) {
-  for (size_t i = 0; i < leds_.size(); ++i) {
-    leds_[i].id = i;
-  }
-}
+    : output_(output), spatial_(spatial), motion_(motion), activeLedCount_(activeLedCount) 
+    {
+      for (size_t i = 0; i < leds_.size(); ++i) 
+      {
+        leds_[i].id = i;
+      }
+    }
 
 bool Light::begin(const Vector3 *positions, bool connectionAllowsLight) {
   for (size_t i = 0; i < activeLedCount_; ++i) {
