@@ -8,7 +8,7 @@
 Light::Light(ILightOutput &output, const Spatial &spatial, const IMotion &motion,
              const Vector3 *positions, size_t count)
     : output_(output), spatial_(spatial), motion_(motion), positions_(positions),
-      activeLedCount_(count), effects_(positions, count) {}
+      activeLedCount_(count) {}
 
 bool Light::begin(bool connectionAllowsLight) {
   if (!positions_ || activeLedCount_ > leds_.size()) return false;

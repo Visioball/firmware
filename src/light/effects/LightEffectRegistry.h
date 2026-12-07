@@ -3,13 +3,12 @@
 #include "ChargingFlow.h"
 #include "HorizontalSplit.h"
 #include "LavaGlow.h"
-#include "SingleLED.h"
 #include "Solid.h"
 #include "light/LightSettings.h"
 
 class LightEffectRegistry {
 public:
-  LightEffectRegistry(const Vector3 *positions, size_t count);
+  LightEffectRegistry() = default;
   LightEffectRegistry(const LightEffectRegistry &) = delete;
   LightEffectRegistry &operator=(const LightEffectRegistry &) = delete;
 
@@ -20,7 +19,6 @@ public:
 private:
   HorizontalSplit horizontalSplit_;
   ChargingFlow chargingFlow_;
-  Solid solid_;
+  Solid solid_{Color{}};
   LavaGlow lavaGlow_;
-  SingleLED singleLED_;
 };

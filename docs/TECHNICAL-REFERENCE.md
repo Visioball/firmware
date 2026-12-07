@@ -329,8 +329,7 @@ The XIAO build addresses 72 LEDs as one string. Its position array contains
 Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:
 +X points toward the ESP and +Z toward top PCB 4. Indices 0-35 correspond to
 B01-B36 and indices 36-71 to T01-T36. Confirm the sensor orientation and LED
-wiring on hardware. With one 72-LED string, `SingleLED` selects one LED across
-the whole array. On the DevKit v1.1, the output adapter sends indices 0-71 to
+wiring on hardware. On the DevKit v1.1, the output adapter sends indices 0-71 to
 GPIO 40 and can duplicate indices 36-71 on GPIO 39 when enabled.
 Power the LED strip from a separate 5 V supply and connect its ground to XIAO
 ground.
@@ -356,7 +355,7 @@ where the diagrams omit implementation details.
 - `src/light/`: `Light` (72 `LED`s), `LightSettings`,
   `Color`, `LightEffectType`, the `LEDOutput` adapter and the LED test mapping in
   `LEDPositions.h`; `LightEffectRegistry` and concrete effects (`Solid`,
-  `HorizontalSplit`, `SingleLED`, `LavaGlow`, `ChargingFlow`) live in `effects/`.
+  `HorizontalSplit`, `LavaGlow`, `ChargingFlow`) live in `effects/`.
 - `src/sound/`: the `Sound` engine (six `Speaker`s) with the
   `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WAV`,
   plus the `I2sOutput` adapter. SoundFont, WAV and Synth each have their
@@ -414,12 +413,9 @@ board-specific dependencies.
 `Ball` holds references to `IMotion`, `ILight`, and `ISound`. Its
 `update()` reads motion and then updates sound and light. `Light` contains up
 to **72 LEDs**, and `Sound` contains six speakers. The MPU9250 DevKit firmware
-configures the 18-LED test setup and lights LEDs in red at 96/255 brightness.
-It starts with `HorizontalSplit` (upper half on) and alternates every ten
-seconds with `SingleLED` (the highest LED on). On the MPU9250 DevKit sound
-remains disabled.
-When LEDs are tied for highest, `SingleLED` uses the lowest numbered LED.
-Rotation around the vertical axis alone does not change which LED is highest.
+configures the 18-LED test setup. It starts with `HorizontalSplit` (upper half
+on) using the default color and intensity from `LightSettings`. On the MPU9250
+DevKit sound remains disabled.
 
 The test mapping is in `src/light/LEDPositions.h`. LEDs 1-9 are on
 the lower face and 10-18 are on the sensor face, following the photographed

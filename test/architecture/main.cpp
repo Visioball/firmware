@@ -15,7 +15,6 @@
 #include "light/LEDPositions.h"
 #include "light/effects/LavaGlow.h"
 #include "light/effects/HorizontalSplit.h"
-#include "light/effects/SingleLED.h"
 #include "light/effects/Solid.h"
 #include "light/effects/ChargingFlow.h"
 #include "sound/StatusSounds.h"
@@ -488,9 +487,10 @@ void testLightStatusLifecycle() {
   assert(!light.setSettings(settings));
   assert(light.settings().effect == LightEffectType::Solid);
   assert(light.update() && output.pixels[0].red == 91);
-  settings.effect = LightEffectType::SingleLED;
-  assert(light.setSettings(settings));
-  assert(light.update() && output.pixels[0].red == 91 && output.pixels[1].red == 0);
+  settings.effect = static_cast<LightEffectType>(3);
+  assert(!light.setSettings(settings));
+  assert(light.settings().effect == LightEffectType::Solid);
+  assert(light.update() && output.pixels[0].red == 91);
   settings.effect = LightEffectType::LavaGlow;
   assert(light.setSettings(settings));
   light.updateStatus(false, 2000);
@@ -1027,7 +1027,7 @@ int main() {
   HorizontalSplit mappedSplit(red, Color{});
   assert(mappedLight.begin(true));
   LightSettings mappedSettings;
-  mappedSettings.effect = LightEffectType::SingleLED;
+  mappedSettings.effect = LightEffectType::HorizontalSplit;
   mappedSettings.red = 255;
   mappedSettings.green = 0;
   mappedSettings.blue = 0;
@@ -1037,18 +1037,9 @@ int main() {
 
   assert(mappedMotion.begin());
   assert(mappedMotion.update());
-  mappedSettings.effect = LightEffectType::HorizontalSplit;
-  assert(mappedLight.setSettings(mappedSettings));
   assert(mappedLight.update());
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i >= 9 ? 255 : 0));
-  }
-
-  mappedSettings.effect = LightEffectType::SingleLED;
-  assert(mappedLight.setSettings(mappedSettings));
-  assert(mappedLight.update());
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedOutput.pixels[i].red == (i == 9 ? 255 : 0));
   }
 
   HorizontalSplit fadingSplit({255, 0, 64, 200}, {0, 200, 64, 0});
@@ -1077,32 +1068,10 @@ int main() {
   fadingLed.hasPosition = false;
   assert(!fadingSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
 
-  mappedSensor.nextSample.acceleration.z = 2.0f;
-  mappedSensor.nextSample.gyroscope.x = 80.0f;
-  for (int i = 0; i < 100; ++i) {
-    assert(mappedMotion.update());
-  }
-  assert(mappedLight.update());
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedOutput.pixels[i].red == (i == 14 ? 255 : 0));
-  }
-
-  mappedSensor.nextSample.gyroscope.x = 0.0f;
-  mappedSensor.nextSample.acceleration.x = 0.8660254f;
-  mappedSensor.nextSample.acceleration.z = 0.5f;
-  assert(mappedMotion.begin());
-  assert(mappedMotion.update());
-  assert(mappedLight.update());
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedOutput.pixels[i].red == (i == 12 ? 255 : 0));
-  }
-
   mappedSensor.nextSample.acceleration.x = 0.0f;
   mappedSensor.nextSample.acceleration.z = -1.0f;
   assert(mappedMotion.begin());
   assert(mappedMotion.update());
-  mappedSettings.effect = LightEffectType::HorizontalSplit;
-  assert(mappedLight.setSettings(mappedSettings));
   assert(mappedLight.update());
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i < 9 ? 255 : 0));
