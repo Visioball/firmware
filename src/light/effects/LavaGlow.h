@@ -8,6 +8,7 @@ class LavaGlow : public ILightEffect {
 public:
   void setControls(float xControlDegrees, float yControlDegrees,
                    float zControlDegrees, uint32_t timeMs);
+  void setFrameTime(uint32_t timeMs) { timeMs_ = timeMs; }
   bool update(LED &led, const Spatial &spatial, const MotionState &motion) const override;
 
 private:

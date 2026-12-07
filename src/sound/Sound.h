@@ -9,6 +9,7 @@
 #include "StatusSounds.h"
 #include "wav/WAV.h"
 #include "Beep.h"
+#include "interfaces/ISound.h"
 #include "interfaces/ISoundOutput.h"
 #include "../configuration/config.h"
 

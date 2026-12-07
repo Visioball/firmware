@@ -15,6 +15,4 @@ public:
 
   bool begin();
   bool update();
-  bool updateMotion();
-  bool updateOutputs();
 };

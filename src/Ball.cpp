@@ -6,13 +6,10 @@ Ball::Ball(IMotion &motion, ILight &light, ISound &sound)
 bool Ball::begin() { return motion_.begin(); }
 
 bool Ball::update() {
-  return updateMotion() && updateOutputs();
-}
+  if  (!motion_.update()) return false;
 
-bool Ball::updateMotion() { return motion_.update(); }
-
-bool Ball::updateOutputs() {
   const bool soundUpdated = sound_.update();
   const bool lightUpdated = light_.update();
+  
   return lightUpdated && soundUpdated;
 }

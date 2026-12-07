@@ -353,10 +353,10 @@ where the diagrams omit implementation details.
 - `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `IMotion`,
   `ILight` and `ISound`.
 - `src/interfaces/`: motion, light, sound, effect and hardware interfaces.
-- `src/light/`: `Light` (72 `LED`s), `Color`, `LightEffectType`,
-  the `LEDOutput` adapter and the LED test mapping in
-  `LEDPositions.h`; concrete effects (`Solid`, `HorizontalSplit`,
-  `SingleLED`, `LavaGlow`) live in `effects/`.
+- `src/light/`: `Light` (72 `LED`s), `LightSettings`,
+  `Color`, `LightEffectType`, the `LEDOutput` adapter and the LED test mapping in
+  `LEDPositions.h`; `LightEffectRegistry` and concrete effects (`Solid`,
+  `HorizontalSplit`, `SingleLED`, `LavaGlow`, `ChargingFlow`) live in `effects/`.
 - `src/sound/`: the `Sound` engine (six `Speaker`s) with the
   `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WAV`,
   plus the `I2sOutput` adapter. SoundFont, WAV and Synth each have their
@@ -390,15 +390,20 @@ where the diagrams omit implementation details.
   the code they describe.
   `BleController` in the existing `ble.h`/`ble.cpp` applies received settings,
   builds device status and publishes the audio catalog.
-- `Light` owns configured light settings, the normal/status effect selection
-  and startup battery indication. `Sound::begin()` owns filesystem/audio
+- `Light` owns its settings and effect registry, renders the selected
+  `ILightEffect` through an `ILightOutput`, and temporarily overrides the
+  selected effect while charging. It also supplies the startup battery display.
+  The LED positions passed to `Light` must outlive it.
+  `Sound::begin()` owns filesystem/audio
   initialization, soundfont scanning and status-sound startup.
 - `LEDOutput::begin()` initializes and clears the configured LED strips;
   `Sound::updateMotion()` reports unavailable motion values used by audio.
 - `src/main.cpp`: initializes the board-specific hardware and connects a
   shared `Orientation` to `Motion` and `Spatial`, and implementations of
   `IMotion`, `ILight` and `ISound` to `Ball`. It retains startup order, interrupt/task
-  wiring and the runtime coordination of the existing classes.
+  wiring and the runtime coordination of the existing classes. On BMI270 builds,
+  it updates motion, feeds the motion state to sound, then updates sound and light
+  directly so the audio-chain timings can be measured between those steps.
 - `test/architecture/`: hardware-independent C++ checks with fake
   output, sensor, motion, light and sound.
 
@@ -459,8 +464,9 @@ uploading new firmware.
 - On the MPU9250 DevKit no audio is produced. The audio output duplicates mono
   to both I2S channels; six discrete speaker channels still need a
   PCM1681-style driver.
-- `LightEffectType` is vocabulary for future selection; it does not yet
-  create effects or extend the JSON protocol.
+- `LightEffectType` selects the registry's local effects; the BLE JSON
+  protocol does not yet accept an effect selection. LavaGlow uses its own
+  animated colors rather than the configured RGB color.
 - Battery measurement is available on the DevKit build through its GPIO 9
   voltage divider. The XIAO build has no battery measurement connection.
   Charging status on the DevKit indicates HW-373 VIN presence, not verified
@@ -468,7 +474,7 @@ uploading new firmware.
 
 The motion, light, and sound services must outlive the `Ball` that references
 them. The shared `Orientation` must outlive both `Motion` and `Spatial`.
-Effects and output adapters must also outlive the actuator using them.
+Output adapters must also outlive the actuator using them; `Light` owns its effects.
 `update()` returns `false` when an effect or required data is unavailable.
 Callers must report or handle that failure instead of treating it as a
 successful update.
@@ -489,6 +495,9 @@ With a native C++ compiler, the model checks can be run without an ESP32:
 g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp src\energy\Energy.cpp src\light\Light.cpp src\light\LEDOutput.cpp (Get-ChildItem src\light\effects -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
 .\architecture-tests.exe
 ```
+
+Add `-DARDUINO` to the compile command to also exercise the startup battery
+display using the native test's simulated clock.
 
 Firmware builds for all three boards are listed above. Device behavior, LED
 wiring, audio playback and BLE should also be verified on the respective
