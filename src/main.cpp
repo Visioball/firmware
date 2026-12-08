@@ -163,7 +163,7 @@ void updateConnectionsAndStatus() {
 }
 
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-void updatePowerManagement() {
+void updatePowerManagement() { //restruct to seperate class/file for clarity?
   const MotionInterruptResult interruptResult = energy.updateMotionInterrupt(
       motion, hardwareIsrCounter, digitalRead(Config::Pins::BMI270_INT1) == HIGH, millis());
   if (interruptResult == MotionInterruptResult::Fault) {
