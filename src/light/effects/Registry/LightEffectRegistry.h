@@ -1,9 +1,9 @@
 #pragma once
 
-#include "ChargingFlow.h"
-#include "HorizontalSplit.h"
-#include "LavaGlow.h"
-#include "Solid.h"
+#include "light/effects/ChargingFlow.h"
+#include "light/effects/HorizontalSplit.h"
+#include "light/effects/LavaGlow.h"
+#include "light/effects/Solid.h"
 #include "light/LightSettings.h"
 
 class LightEffectRegistry {

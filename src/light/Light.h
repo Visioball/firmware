@@ -8,7 +8,7 @@
 #include "interfaces/ILightOutput.h"
 #include "LED.h"
 #include "LightSettings.h"
-#include "effects/LightEffectRegistry.h"
+#include "effects/registry/LightEffectRegistry.h"
 #include "motion/spatial/Spatial.h"
 
 class Light : public ILight {
