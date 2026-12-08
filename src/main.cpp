@@ -6,6 +6,7 @@
 #include "led/status_led.h"
 #include "wifi/wifi_service.h"
 #include "ble/ble_service.h"
+#include "ble/game_storage.h"
 
 void setup() {
     Serial.begin(AppConfig::SERIAL_BAUD_RATE);
@@ -20,23 +21,42 @@ void setup() {
     initBuses();
     initStatusLed();
     initLedStrip();
+    initGameStorage();
     initWiFi();
     initBle();
 
     Serial.println("\n[ESP32-S3-TEST] All modules initialized. Entering main loop...\n");
 }
 
-// NIEUW: verwerkt een ontvangen commando-string
 void handleCommand(const String& command) {
     Serial.printf("[Main] Handling command: %s\n", command.c_str());
 
     if (command == "LED_ON") {
-        // bv: runLedChase(CRGB::Green, AppConfig::Led::DEFAULT_BRIGHT, AppConfig::Led::CHASE_DELAY_MS);
-        updateBleStatus("LED is ON");
+        updateBleStatus("{\"event\":\"led\",\"state\":\"on\"}");
     } else if (command == "LED_OFF") {
-        updateBleStatus("LED is OFF");
+        updateBleStatus("{\"event\":\"led\",\"state\":\"off\"}");
     } else {
-        updateBleStatus("Unknown command: " + command);
+        updateBleStatus("{\"event\":\"unknown_command\"}");
+    }
+}
+
+void handleGameTransfer() {
+    String gameJson;
+    GameRxStatus rx = pollGameRx(gameJson);
+
+    if (rx == GameRxStatus::None) return;
+
+    if (rx == GameRxStatus::Complete) {
+        String id;
+        if (saveGame(gameJson, id)) {
+            updateBleStatus("{\"event\":\"game_saved\",\"id\":\"" + id + "\"}");
+        } else {
+            updateBleStatus("{\"event\":\"game_error\",\"reason\":\"invalid_json\"}");
+        }
+    } else if (rx == GameRxStatus::TooLarge) {
+        updateBleStatus("{\"event\":\"game_error\",\"reason\":\"too_large\"}");
+    } else {
+        updateBleStatus("{\"event\":\"game_error\",\"reason\":\"length_mismatch\"}");
     }
 }
 
@@ -44,9 +64,9 @@ void loop() {
     updateStatusLed();
     runLedChase(CRGB::White, AppConfig::Led::DEFAULT_BRIGHT, AppConfig::Led::CHASE_DELAY_MS);
 
-    // NIEUW: check elke loop-iteratie of er een nieuw commando is binnengekomen
     if (hasNewCommand()) {
-        String command = getLastCommand();
-        handleCommand(command);
+        handleCommand(getLastCommand());
     }
+
+    handleGameTransfer();
 }

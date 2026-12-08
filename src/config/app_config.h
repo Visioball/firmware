@@ -78,6 +78,7 @@ namespace AppConfig {
         constexpr const char* SERVICE_UUID      = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
         constexpr const char* CHAR_STATUS_UUID  = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
         constexpr const char* CHAR_COMMAND_UUID = "1c95d5e3-d8f7-413a-bf3d-7a2e5d7be87e";
+        constexpr const char* CHAR_GAME_UUID = "6d2f3a10-8b5e-4c1a-9f47-2e8d5a7c1b93";
     }
 
     // =========================================================================
