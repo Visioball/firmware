@@ -24,8 +24,8 @@ bool Light::begin(bool connectionAllowsLight) {
 }
 
 bool Light::setSettings(const LightSettings &settings) {
-  ILightEffect *effect = effects_.configure(settings);
-  if (!effect) return false;
+  ILightEffect *effect = effects_.selectEffect(settings); //transfers the enum in settings to the actual effect ptr
+  if (effect == nullptr) return false;
   settings_ = settings;
   selectedEffect_ = effect;
   return true;
@@ -46,7 +46,6 @@ void Light::clear() {
 }
 
 bool Light::update() {
-  if (activeLedCount_ > leds_.size()) return false;
   if (!charging_ && (!settings_.enabled || !connectionAllowsLight_)) {
     clear();
     return true;

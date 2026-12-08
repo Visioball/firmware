@@ -1,6 +1,6 @@
 #include "LightEffectRegistry.h"
 
-ILightEffect *LightEffectRegistry::configure(const LightSettings &settings) {
+ILightEffect *LightEffectRegistry::selectEffect(const LightSettings &settings) {
   const Color color{settings.red, settings.green, settings.blue, 0};
   switch (settings.effect) {
   case LightEffectType::HorizontalSplit:

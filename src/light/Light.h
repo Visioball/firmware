@@ -21,7 +21,7 @@ class Light : public ILight {
   const Spatial &spatial_;
   const IMotion &motion_;
   const Vector3 *positions_;
-  size_t activeLedCount_;
+  const size_t activeLedCount_;
   LightEffectRegistry effects_;
   ILightEffect *selectedEffect_ = nullptr;
   std::array<LED, MAX_LEDS> leds_;

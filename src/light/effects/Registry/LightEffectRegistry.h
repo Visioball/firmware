@@ -12,7 +12,7 @@ public:
   LightEffectRegistry(const LightEffectRegistry &) = delete;
   LightEffectRegistry &operator=(const LightEffectRegistry &) = delete;
 
-  ILightEffect *configure(const LightSettings &settings);
+  ILightEffect *selectEffect(const LightSettings &settings);
   ILightEffect &getChargingEffect() { return chargingFlow_; }
   void updateStatus(bool charging, uint32_t now);
 
