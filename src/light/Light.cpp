@@ -11,13 +11,13 @@ Light::Light(ILightOutput &output, const Spatial &spatial, const IMotion &motion
       activeLedCount_(count) {}
 
 bool Light::begin(bool connectionAllowsLight) {
-  if (!positions_ || activeLedCount_ > leds_.size()) return false;
+  if (positions_ == nullptr || activeLedCount_ > leds_.size()) return false;
   for (size_t i = 0; i < activeLedCount_; ++i) {
     leds_[i].id = i;
     leds_[i].position = positions_[i];
     leds_[i].hasPosition = true;
   }
-  connectionAllowsLight_ = connectionAllowsLight;
+  applyConnectionState(connectionAllowsLight);
   if (!setSettings(settings_)) return false;
   initialized_ = true;
   return true;
@@ -50,9 +50,9 @@ bool Light::update() {
   if (!charging_ && (!settings_.enabled || !connectionAllowsLight_)) {
     clear();
     return true;
-  }
+  } // Check for connection, charging and 
   if (!initialized_) return false;
-  ILightEffect *effect = charging_ ? &effects_.chargingEffect() : selectedEffect_;
+  ILightEffect *effect = charging_ ? &effects_.getChargingEffect() : selectedEffect_;
   if (!effect) return false;
   const MotionState motion = motion_.state();
   for (size_t i = 0; i < activeLedCount_; ++i) {

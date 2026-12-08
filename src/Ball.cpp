@@ -10,6 +10,6 @@ bool Ball::update() {
 
   const bool soundUpdated = sound_.update();
   const bool lightUpdated = light_.update();
-  
+
   return lightUpdated && soundUpdated;
 }
