@@ -71,7 +71,7 @@ LEDOutput lightOutput(strip);
 Orientation orientationEstimate;
 Spatial spatial(orientationEstimate);
 Motion motion(sensor, orientationEstimate);
-Light light(lightOutput, spatial, motion, ACTIVE_LED_COUNT);
+Light light(lightOutput, spatial, motion, ACTIVE_LED_POSITIONS, ACTIVE_LED_COUNT);
 
 #ifdef VISIOBALL_BMI270
 I2sOutput audioOutput;
@@ -100,12 +100,14 @@ Ball ball(motion, light, sound);
 bool updateBall() {
 #ifdef VISIOBALL_BMI270
   const int64_t startUs = debug.chainMeasurementRunning() ? esp_timer_get_time() : 0;
-  const bool motionUpdated = ball.updateMotion();
+  const bool motionUpdated = motion.update();
   const int64_t motionReadyUs = startUs ? esp_timer_get_time() : 0;
   if (motionUpdated) {
     sound.updateMotion(motion.state(), millis(), startUs);
     const int64_t audioReadyUs = startUs ? esp_timer_get_time() : 0;
-    const bool outputsUpdated = ball.updateOutputs();
+    const bool soundUpdated = sound.update();
+    const bool lightUpdated = light.update();
+    const bool outputsUpdated = soundUpdated && lightUpdated;
     if (startUs) {
       debug.recordChainUpdate(startUs, motionReadyUs, audioReadyUs, esp_timer_get_time(),
                               outputsUpdated);
@@ -153,9 +155,7 @@ void updateConnectionsAndStatus() {
                audioEnabled || sound.statusSoundActive() ? HIGH : LOW);
 #endif
   bleController.updateConnection(millis());
-#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-  light.updateStatus(charging, millis());
-#endif
+  light.updateStatus(status.chargingAvailable && status.charging, millis());
   publishDeviceStatus(status);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   OtaAccessPoint::update();
@@ -163,7 +163,7 @@ void updateConnectionsAndStatus() {
 }
 
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-void updatePowerManagement() {
+void updatePowerManagement() { //restruct to seperate class/file for clarity?
   const MotionInterruptResult interruptResult = energy.updateMotionInterrupt(
       motion, hardwareIsrCounter, digitalRead(Config::Pins::BMI270_INT1) == HIGH, millis());
   if (interruptResult == MotionInterruptResult::Fault) {
@@ -231,7 +231,9 @@ void beginLightOutput() {
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   uint8_t percent = 0;
   if (energy.getCachedBatteryLevel(percent, millis())) {
-    light.showStartupBatteryLevel(percent);
+    if (!light.showStartupBatteryLevel(percent)) {
+      LOG_PRINTLN("[LIGHT] Startup battery indication failed");
+    }
   } else {
     LOG_PRINTLN("[BATTERY] Startup indication skipped; battery level unavailable");
   }
@@ -249,7 +251,7 @@ void beginBall() {
 #else
   const bool connectionAllowsLight = true;
 #endif
-  if (!light.begin(ACTIVE_LED_POSITIONS, connectionAllowsLight)) {
+  if (!light.begin(connectionAllowsLight)) {
     LOG_PRINTLN("LED position configuration failed.");
     while (true) delay(1000);
   }
@@ -315,6 +317,7 @@ void loop() {
     return;
   }
   lastSampleTime = now;
+  light.updateStatus(false, now);
   if (!updateBall()) {
     delay(PRINT_INTERVAL_MS);
     return;

@@ -13,8 +13,6 @@ private:
 public:
   Ball(IMotion &motion, ILight &light, ISound &sound);
 
-  bool begin();
+  bool begin() { return motion_.begin(); }
   bool update();
-  bool updateMotion();
-  bool updateOutputs();
 };

@@ -329,8 +329,7 @@ The XIAO build addresses 72 LEDs as one string. Its position array contains
 Fusion LED lens centers projected onto a unit sphere, in BMI270 sensor axes:
 +X points toward the ESP and +Z toward top PCB 4. Indices 0-35 correspond to
 B01-B36 and indices 36-71 to T01-T36. Confirm the sensor orientation and LED
-wiring on hardware. With one 72-LED string, `SingleLED` selects one LED across
-the whole array. On the DevKit v1.1, the output adapter sends indices 0-71 to
+wiring on hardware. On the DevKit v1.1, the output adapter sends indices 0-71 to
 GPIO 40 and can duplicate indices 36-71 on GPIO 39 when enabled.
 Power the LED strip from a separate 5 V supply and connect its ground to XIAO
 ground.
@@ -353,10 +352,10 @@ where the diagrams omit implementation details.
 - `src/Ball.h` and `src/Ball.cpp`: the ball coordinating `IMotion`,
   `ILight` and `ISound`.
 - `src/interfaces/`: motion, light, sound, effect and hardware interfaces.
-- `src/light/`: `Light` (72 `LED`s), `Color`, `LightEffectType`,
-  the `LEDOutput` adapter and the LED test mapping in
-  `LEDPositions.h`; concrete effects (`Solid`, `HorizontalSplit`,
-  `SingleLED`, `LavaGlow`) live in `effects/`.
+- `src/light/`: `Light` (72 `LED`s), `LightSettings`,
+  `Color`, `LightEffectType`, the `LEDOutput` adapter and the LED test mapping in
+  `LEDPositions.h`; `LightEffectRegistry` and concrete effects (`Solid`,
+  `HorizontalSplit`, `LavaGlow`, `ChargingFlow`) live in `effects/`.
 - `src/sound/`: the `Sound` engine (six `Speaker`s) with the
   `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WAV`,
   plus the `I2sOutput` adapter. SoundFont, WAV and Synth each have their
@@ -390,15 +389,20 @@ where the diagrams omit implementation details.
   the code they describe.
   `BleController` in the existing `ble.h`/`ble.cpp` applies received settings,
   builds device status and publishes the audio catalog.
-- `Light` owns configured light settings, the normal/status effect selection
-  and startup battery indication. `Sound::begin()` owns filesystem/audio
+- `Light` owns its settings and effect registry, renders the selected
+  `ILightEffect` through an `ILightOutput`, and temporarily overrides the
+  selected effect while charging. It also supplies the startup battery display.
+  The LED positions passed to `Light` must outlive it.
+  `Sound::begin()` owns filesystem/audio
   initialization, soundfont scanning and status-sound startup.
 - `LEDOutput::begin()` initializes and clears the configured LED strips;
   `Sound::updateMotion()` reports unavailable motion values used by audio.
 - `src/main.cpp`: initializes the board-specific hardware and connects a
   shared `Orientation` to `Motion` and `Spatial`, and implementations of
   `IMotion`, `ILight` and `ISound` to `Ball`. It retains startup order, interrupt/task
-  wiring and the runtime coordination of the existing classes.
+  wiring and the runtime coordination of the existing classes. On BMI270 builds,
+  it updates motion, feeds the motion state to sound, then updates sound and light
+  directly so the audio-chain timings can be measured between those steps.
 - `test/architecture/`: hardware-independent C++ checks with fake
   output, sensor, motion, light and sound.
 
@@ -409,12 +413,9 @@ board-specific dependencies.
 `Ball` holds references to `IMotion`, `ILight`, and `ISound`. Its
 `update()` reads motion and then updates sound and light. `Light` contains up
 to **72 LEDs**, and `Sound` contains six speakers. The MPU9250 DevKit firmware
-configures the 18-LED test setup and lights LEDs in red at 96/255 brightness.
-It starts with `HorizontalSplit` (upper half on) and alternates every ten
-seconds with `SingleLED` (the highest LED on). On the MPU9250 DevKit sound
-remains disabled.
-When LEDs are tied for highest, `SingleLED` uses the lowest numbered LED.
-Rotation around the vertical axis alone does not change which LED is highest.
+configures the 18-LED test setup. It starts with `HorizontalSplit` (upper half
+on) using the default color and intensity from `LightSettings`. On the MPU9250
+DevKit sound remains disabled.
 
 The test mapping is in `src/light/LEDPositions.h`. LEDs 1-9 are on
 the lower face and 10-18 are on the sensor face, following the photographed
@@ -459,8 +460,9 @@ uploading new firmware.
 - On the MPU9250 DevKit no audio is produced. The audio output duplicates mono
   to both I2S channels; six discrete speaker channels still need a
   PCM1681-style driver.
-- `LightEffectType` is vocabulary for future selection; it does not yet
-  create effects or extend the JSON protocol.
+- `LightEffectType` selects the registry's local effects; the BLE JSON
+  protocol does not yet accept an effect selection. LavaGlow uses its own
+  animated colors rather than the configured RGB color.
 - Battery measurement is available on the DevKit build through its GPIO 9
   voltage divider. The XIAO build has no battery measurement connection.
   Charging status on the DevKit indicates HW-373 VIN presence, not verified
@@ -468,7 +470,7 @@ uploading new firmware.
 
 The motion, light, and sound services must outlive the `Ball` that references
 them. The shared `Orientation` must outlive both `Motion` and `Spatial`.
-Effects and output adapters must also outlive the actuator using them.
+Output adapters must also outlive the actuator using them; `Light` owns its effects.
 `update()` returns `false` when an effect or required data is unavailable.
 Callers must report or handle that failure instead of treating it as a
 successful update.
@@ -489,6 +491,9 @@ With a native C++ compiler, the model checks can be run without an ESP32:
 g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp src\energy\Energy.cpp src\light\Light.cpp src\light\LEDOutput.cpp (Get-ChildItem src\light\effects -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
 .\architecture-tests.exe
 ```
+
+Add `-DARDUINO` to the compile command to also exercise the startup battery
+display using the native test's simulated clock.
 
 Firmware builds for all three boards are listed above. Device behavior, LED
 wiring, audio playback and BLE should also be verified on the respective
