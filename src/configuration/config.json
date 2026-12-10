@@ -44,6 +44,12 @@
     "inactivityMs": 60000,
     "lostConnectionInactivityMs": 600000,
     "batteryRefreshMs": 10000,
+    "chargingSampleIntervalMs": 60000,
+    "chargingRiseMvPerMinute": 15,
+    "chargingConfirmIntervals": 2,
+    "fullBatteryMillivolts": 4180,
+    "fullRecoveryMillivolts": 4150,
+    "fullStableIntervals": 2,
     "interruptRetryMs": 1000
   }
 }

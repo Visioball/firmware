@@ -9,6 +9,7 @@
 #include "StatusSounds.h"
 #include "wav/WAV.h"
 #include "Beep.h"
+#include "interfaces/ISound.h"
 #include "interfaces/ISoundOutput.h"
 #include "../configuration/config.h"
 
@@ -60,7 +61,7 @@ public:
     bool init(const char* wavPath, int blockSize = Config::Sound::DEFAULT_BLOCK_SIZE);
     int scanSoundFonts();
     bool initializeStatusSounds();
-    void updateStatusSounds(bool charging, bool connected, bool batteryAvailable,
+    void updateStatusSounds(bool chargerConnected, bool connected, bool batteryAvailable,
                             uint8_t batteryPercent, uint32_t now);
     bool statusSoundActive() const { return statusSoundBusy.load(); }
     int getSoundFontCount() const;

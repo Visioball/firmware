@@ -158,9 +158,17 @@ public:
     percent = level;
     return succeeds;
   }
+  bool readVoltage(uint16_t &millivolts) override {
+    ++voltageReadCount;
+    millivolts = voltage;
+    return voltageSucceeds;
+  }
   uint8_t level = 0;
   bool succeeds = true;
   int readCount = 0;
+  uint16_t voltage = 0;
+  bool voltageSucceeds = true;
+  int voltageReadCount = 0;
 };
 
 class FakeMotionInterrupt : public FakeMotion {
@@ -726,6 +734,44 @@ int main() {
   batteryMeter.succeeds = true;
   assert(!energy.getCachedBatteryLevel(batteryLevel, 100 + 3 * batteryRefresh - 1) && batteryLevel == 50);
   assert(energy.getCachedBatteryLevel(batteryLevel, 100 + 3 * batteryRefresh) && batteryLevel == 50);
+
+  FakeBatteryLevelMeter chargingMeter;
+  Energy chargingEnergy(chargingMeter);
+  const uint32_t chargingInterval = Config::Energy::CHARGING_SAMPLE_INTERVAL_MS;
+  chargingMeter.voltage = 3800;
+  chargingEnergy.updateChargingStatus(0);
+  assert(chargingEnergy.chargingStatusAvailable() && !chargingEnergy.isCharging() &&
+         !chargingEnergy.isBatteryFull());
+  chargingMeter.voltage = 3815;
+  chargingEnergy.updateChargingStatus(chargingInterval);
+  assert(!chargingEnergy.isCharging());
+  chargingMeter.voltage = 3830;
+  chargingEnergy.updateChargingStatus(2 * chargingInterval);
+  assert(chargingEnergy.isCharging() && !chargingEnergy.isBatteryFull());
+  chargingMeter.voltage = 3830;
+  chargingEnergy.updateChargingStatus(3 * chargingInterval);
+  assert(chargingEnergy.isCharging());
+  chargingEnergy.updateChargingStatus(4 * chargingInterval);
+  assert(!chargingEnergy.isCharging());
+
+  chargingMeter.voltage = 4185;
+  chargingEnergy.updateChargingStatus(5 * chargingInterval);
+  assert(!chargingEnergy.isBatteryFull());
+  chargingEnergy.updateChargingStatus(6 * chargingInterval);
+  assert(!chargingEnergy.isBatteryFull());
+  chargingEnergy.updateChargingStatus(7 * chargingInterval);
+  assert(chargingEnergy.isBatteryFull() && !chargingEnergy.isCharging());
+  chargingMeter.level = 98;
+  uint8_t fullBatteryLevel = 0;
+  assert(chargingEnergy.getCachedBatteryLevel(fullBatteryLevel, 0) &&
+         fullBatteryLevel == 100);
+  chargingMeter.voltage = 4149;
+  chargingEnergy.updateChargingStatus(8 * chargingInterval);
+  assert(!chargingEnergy.isBatteryFull());
+
+  chargingMeter.voltageSucceeds = false;
+  chargingEnergy.updateChargingStatus(9 * chargingInterval);
+  assert(!chargingEnergy.chargingStatusAvailable() && !chargingEnergy.isCharging());
 
   FakeMotionSensor sensor;
   Orientation orientationEstimate;

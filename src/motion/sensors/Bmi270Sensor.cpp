@@ -147,12 +147,18 @@ bool Bmi270Sensor::configureMotionInterrupt() {
     pinConfig.pin_cfg[0].output_en = BMI2_INT_OUTPUT_ENABLE;
     pinConfig.pin_cfg[0].input_en = BMI2_INT_INPUT_DISABLE;
 
-    int8_t pinError = bmi.setInterruptPinConfig(pinConfig);
-    int8_t featureError = bmi.enableFeature(BMI2_ANY_MOTION);
-    int8_t mapError = bmi.mapInterruptToPin(BMI2_ANY_MOTION_INT, BMI2_INT1);
-    LOG_PRINTF("[BMI270] INT1 Configured (Pin: %d, Feature: %d, Map: %d)\n",
-                  pinError, featureError, mapError);
-    return pinError == BMI2_OK && featureError == BMI2_OK && mapError == BMI2_OK;
+    const int8_t pinError = bmi.setInterruptPinConfig(pinConfig);
+    const int8_t anyMotionError = bmi.enableFeature(BMI2_ANY_MOTION);
+    const int8_t anyMotionMapError = bmi.mapInterruptToPin(BMI2_ANY_MOTION_INT, BMI2_INT1);
+    const int8_t significantMotionError = bmi.enableFeature(BMI2_SIG_MOTION);
+    const int8_t significantMotionMapError =
+        bmi.mapInterruptToPin(BMI2_SIG_MOTION_INT, BMI2_INT1);
+    LOG_PRINTF("[BMI270] INT1 Any-Motion: %d/%d, Significant-Motion: %d/%d, Pin: %d\n",
+               anyMotionError, anyMotionMapError, significantMotionError,
+               significantMotionMapError, pinError);
+    return pinError == BMI2_OK && anyMotionError == BMI2_OK &&
+           anyMotionMapError == BMI2_OK && significantMotionError == BMI2_OK &&
+           significantMotionMapError == BMI2_OK;
 }
 
 bool Bmi270Sensor::clearMotionInterrupt() {
@@ -163,4 +169,58 @@ bool Bmi270Sensor::clearMotionInterrupt() {
         return false;
     }
     return true;
+}
+
+bool Bmi270Sensor::prepareForDeepSleep() {
+    if (!sensorConnected) return false;
+    if (sleepConfigurationActive && !restoreAfterFailedDeepSleep()) return false;
+
+    sleepAccelConfig = {};
+    sleepAccelConfig.type = BMI2_ACCEL;
+    int8_t result = bmi.getConfig(&sleepAccelConfig);
+    if (result != BMI2_OK) {
+        LOG_PRINTF("[BMI270 ERROR] Cannot read accelerometer config for sleep (error code: %d)\n",
+                   result);
+        return false;
+    }
+
+    sleepConfigurationActive = true;
+    result = bmi.setAccelPowerMode(BMI2_POWER_OPT_MODE);
+    if (result == BMI2_OK) result = bmi.setAccelODR(BMI2_ACC_ODR_25HZ);
+    if (result == BMI2_OK) result = bmi.disableFeature(BMI2_GYRO);
+    if (result == BMI2_OK) result = bmi.enableAdvancedPowerSave();
+    if (result != BMI2_OK) {
+        LOG_PRINTF("[BMI270 ERROR] Cannot configure low-power wake mode (error code: %d)\n",
+                   result);
+        restoreAfterFailedDeepSleep();
+        return false;
+    }
+
+    LOG_PRINTLN("[BMI270] Deep-sleep wake mode: accelerometer power-optimized at 25 Hz; gyro off");
+    return true;
+}
+
+bool Bmi270Sensor::restoreAfterFailedDeepSleep() {
+    if (!sleepConfigurationActive) return true;
+
+    bool restored = true;
+    int8_t result = bmi.disableAdvancedPowerSave();
+    if (result != BMI2_OK) {
+        LOG_PRINTF("[BMI270 ERROR] Cannot disable advanced power save (error code: %d)\n",
+                   result);
+        restored = false;
+    }
+    result = bmi.setConfig(sleepAccelConfig);
+    if (result != BMI2_OK) {
+        LOG_PRINTF("[BMI270 ERROR] Cannot restore accelerometer config (error code: %d)\n",
+                   result);
+        restored = false;
+    }
+    result = bmi.enableFeature(BMI2_GYRO);
+    if (result != BMI2_OK) {
+        LOG_PRINTF("[BMI270 ERROR] Cannot re-enable gyroscope (error code: %d)\n", result);
+        restored = false;
+    }
+    if (restored) sleepConfigurationActive = false;
+    return restored;
 }

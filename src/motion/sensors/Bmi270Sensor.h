@@ -19,6 +19,8 @@ public:
     Bmi270DataReadyStats endDataReadyMeasurement();
     void enableDataReadyInterrupt(bool enable);
     bool clearMotionInterrupt() override;
+    bool prepareForDeepSleep();
+    bool restoreAfterFailedDeepSleep();
 
 private:
     bool update();
@@ -33,4 +35,6 @@ private:
     float biasX = 0.0f;
     float biasY = 0.0f;
     float biasZ = 0.0f;
+    bmi2_sens_config sleepAccelConfig{};
+    bool sleepConfigurationActive = false;
 };

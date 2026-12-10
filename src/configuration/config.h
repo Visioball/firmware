@@ -22,6 +22,9 @@ namespace Config {
         constexpr uint8_t I2S_BCK      = 6;
         constexpr uint8_t I2S_WS       = 7;
 
+        // Shared active-low LED/audio load MOSFET; GPIO 16 is reserved for a future LED switch.
+        constexpr uint8_t LOAD_MOSFET  = 15;
+
         // BMI270 SPI
         constexpr uint8_t BMI270_CS    = 10;
         constexpr uint8_t SPI_MOSI     = 11;
@@ -95,6 +98,12 @@ namespace Config {
         constexpr uint32_t INACTIVITY_MS = 60 * 1000;                  // 1 minute
         constexpr uint32_t LOST_CONNECTION_INACTIVITY_MS = 10 * 60 * 1000; // 10 minutes
         constexpr uint32_t BATTERY_REFRESH_MS = 10 * 1000;           // 10 seconds
+        constexpr uint32_t CHARGING_SAMPLE_INTERVAL_MS = 60 * 1000;  // 1 minute
+        constexpr int32_t CHARGING_RISE_MV_PER_MINUTE = 15;
+        constexpr uint8_t CHARGING_CONFIRM_INTERVALS = 2;
+        constexpr uint16_t FULL_BATTERY_MILLIVOLTS = 4180;
+        constexpr uint16_t FULL_RECOVERY_MILLIVOLTS = 4150;
+        constexpr uint8_t FULL_STABLE_INTERVALS = 2;
         constexpr uint8_t LOW_BATTERY_PERCENT = 10;
         constexpr uint8_t LOW_BATTERY_RECOVERY_PERCENT = 15;
         constexpr uint32_t LOW_BATTERY_WARNING_MS = 10 * 1000;

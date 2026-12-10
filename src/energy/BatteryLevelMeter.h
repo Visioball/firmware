@@ -7,6 +7,10 @@ class BatteryLevelMeter {
 public:
   virtual ~BatteryLevelMeter() = default;
   virtual bool readLevel(uint8_t &percent) = 0;
+  virtual bool readVoltage(uint16_t &millivolts) {
+    (void)millivolts;
+    return false;
+  }
 
   static uint8_t estimateSingleCellPercent(uint32_t millivolts) {
     struct VoltagePoint {

@@ -169,6 +169,8 @@ default and can send a duplicate of LEDs 37-72:
 | GPIO 5 | MAX98357A | DIN | I2S data |
 | GPIO 6 | MAX98357A | BCLK | I2S bit clock |
 | GPIO 7 | MAX98357A | LRC | I2S word select |
+| GPIO 15 | LED/audio load MOSFET | Gate | Active-low shared power enable; LOW when LEDs or nonzero-volume audio are active, HIGH/off in deep sleep |
+| GPIO 16 | Reserved | - | Planned separate LED MOSFET control |
 | GPIO 10 | BMI270 | CS / CSB | SPI chip select |
 | GPIO 11 | BMI270 | SDA / MOSI | SPI MOSI |
 | GPIO 12 | BMI270 | SCL / SCK | SPI clock |
@@ -182,7 +184,9 @@ default and can send a duplicate of LEDs 37-72:
 The DevKit enters deep sleep after 60 seconds without BMI270 INT1 motion when
 disconnected deliberately, or after ten consecutive minutes without motion
 after an unexpected loss. Motion resets the timer and wakes the ESP32 via
-GPIO 14; the BMI270 must remain powered during sleep. Wake restarts the
+GPIO 14; before sleep, BMI270 Any-Motion and Significant-Motion are mapped to
+INT1, the accelerometer uses its power-optimized 25 Hz mode, and the gyroscope
+is disabled. The BMI270 must remain powered during sleep. Wake restarts the
 firmware, including sensor calibration and BLE initialization. The XIAO and
 MPU9250 builds do not use this deep-sleep policy. Change the timeouts in the
 `Energy` section of `src/configuration/config.h` and rebuild the firmware;
@@ -312,8 +316,14 @@ zero volume mutes without pausing playback. On the DevKit, battery percentage
 is estimated from the single-cell battery voltage on GPIO 9 (D9) using the
 47 kΩ/100 kΩ divider. The estimate uses a typical Li-ion voltage curve and is
 approximate, especially under load. GPIO 8 reports whether HW-373 VIN is
-present through its 470 kΩ/470 kΩ divider; this detects input power, not
-whether charging current is flowing. At startup, the charging-path LEDs
+present through its 470 kΩ/470 kΩ divider and continues to control OTA access
+point availability; it does not determine the BLE charging status. Charging is
+inferred from battery voltage: samples are taken once per minute, and charging
+is confirmed after two consecutive intervals rising at least 15 mV/min. A
+voltage of at least 4.18 V that remains below that rise rate for two intervals
+is reported as full (not charging) and presented as 100%; full status clears
+below 4.15 V. Charger connection sounds still follow GPIO 8. At startup, the
+charging-path LEDs
 (1-3, 7-9 and 19-24) smoothly fade in and out once over 500 ms to show battery
 level: red when empty, yellow at 50%, green when full, with intermediate
 colors in between. Normal startup then continues. Unavailable battery
@@ -463,8 +473,9 @@ uploading new firmware.
   create effects or extend the JSON protocol.
 - Battery measurement is available on the DevKit build through its GPIO 9
   voltage divider. The XIAO build has no battery measurement connection.
-  Charging status on the DevKit indicates HW-373 VIN presence, not verified
-  charging current. See [Seeed's battery usage documentation](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/#battery-usage).
+  The DevKit infers charging status from the VBAT trend; GPIO 8 only indicates
+  HW-373 VIN presence and controls OTA access point availability. See
+  [Seeed's battery usage documentation](https://wiki.seeedstudio.com/xiao_esp32s3_getting_started/#battery-usage).
 
 The motion, light, and sound services must outlive the `Ball` that references
 them. The shared `Orientation` must outlive both `Motion` and `Spatial`.

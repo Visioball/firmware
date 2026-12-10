@@ -140,13 +140,17 @@ void updateConnectionsAndStatus() {
   bleController.applyConfiguration();
   const bool audioEnabled = IsPlayingBLE();
   sound.setEnabled(audioEnabled);
+  bool chargerConnected = false;
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-  const bool charging = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
-  const CommunicationProtocol::DeviceStatus status = bleController.deviceStatus(true, charging);
+  energy.updateChargingStatus(millis());
+  const bool charging = energy.isCharging();
+  chargerConnected = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
+  const CommunicationProtocol::DeviceStatus status =
+      bleController.deviceStatus(energy.chargingStatusAvailable(), charging);
 #else
   const CommunicationProtocol::DeviceStatus status = bleController.deviceStatus(false, false);
 #endif
-  sound.updateStatusSounds(status.chargingAvailable && status.charging, bleClientConnected(),
+  sound.updateStatusSounds(chargerConnected, bleClientConnected(),
                            status.batteryAvailable, status.batteryLevel, millis());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   digitalWrite(Config::Pins::MAX98357_SD,
@@ -155,6 +159,11 @@ void updateConnectionsAndStatus() {
   bleController.updateConnection(millis());
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   light.updateStatus(charging, millis());
+  const bool audioActive = sound.getMasterVolume() > 0.0f &&
+                           (audioEnabled || sound.statusSoundActive());
+  energy.updateLoadPower(
+      light.isEnabled() && light.settings().intensity > 0,
+      audioActive);
 #endif
   publishDeviceStatus(status);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
@@ -174,8 +183,17 @@ void updatePowerManagement() {
   if (energy.shouldSleep(millis()) && !bleClientConnected() &&
       !OtaAccessPoint::active()) {
     digitalWrite(Config::Pins::MAX98357_SD, LOW);
+    energy.updateLoadPower(false, false);
     light.clear();
+    if (!sensor.prepareForDeepSleep()) {
+      LOG_PRINTLN("[ENERGY] Deep sleep cancelled; BMI270 low-power wake setup failed.");
+      energy.recordActivity(millis());
+      return;
+    }
     if (!energy.enterDeepSleep(Config::Pins::BMI270_INT1)) {
+      if (!sensor.restoreAfterFailedDeepSleep()) {
+        LOG_PRINTLN("[ENERGY] BMI270 could not be restored after failed deep sleep.");
+      }
       energy.recordActivity(millis());
     }
   }
@@ -213,6 +231,7 @@ void beginBoard() {
   OtaAccessPoint::begin();
   pinMode(Config::Pins::MAX98357_SD, OUTPUT);
   digitalWrite(Config::Pins::MAX98357_SD, LOW);
+  energy.beginLoadPower();
   const esp_err_t rtcResult = rtc_gpio_deinit(static_cast<gpio_num_t>(Config::Pins::BMI270_INT1));
   if (rtcResult != ESP_OK) {
     LOG_PRINTF("[SYSTEM] Cannot release INT1 RTC pin: %s\n", esp_err_to_name(rtcResult));
@@ -231,7 +250,9 @@ void beginLightOutput() {
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
   uint8_t percent = 0;
   if (energy.getCachedBatteryLevel(percent, millis())) {
+    energy.updateLoadPower(true, false);
     light.showStartupBatteryLevel(percent);
+    energy.updateLoadPower(false, false);
   } else {
     LOG_PRINTLN("[BATTERY] Startup indication skipped; battery level unavailable");
   }
@@ -264,7 +285,10 @@ void beginServices() {
     while (true) delay(1000);
   }
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
-  const bool bleStarted = bleController.begin(true, digitalRead(Config::Pins::CHARGING_DETECT) == HIGH);
+  energy.updateLoadPower(false,
+                         sound.getMasterVolume() > 0.0f && sound.statusSoundActive());
+  energy.updateChargingStatus(millis());
+  const bool bleStarted = bleController.begin(energy.chargingStatusAvailable(), energy.isCharging());
 #else
   const bool bleStarted = bleController.begin(false, false);
 #endif

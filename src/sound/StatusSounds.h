@@ -20,23 +20,23 @@ constexpr uint8_t statusSoundFlag(StatusSound sound) {
 
 class StatusSoundEvents {
 public:
-    uint8_t update(bool charging, bool connected, bool batteryAvailable,
+    uint8_t update(bool chargerConnected, bool connected, bool batteryAvailable,
                    uint8_t batteryPercent, uint32_t now) {
         uint8_t events = 0;
         if (!initialized_) {
-            stableCharging_ = candidateCharging_ = charging;
+            stableChargerConnected_ = candidateChargerConnected_ = chargerConnected;
             chargerChangedAt_ = now;
             initialized_ = true;
         }
-        if (charging != candidateCharging_) {
-            candidateCharging_ = charging;
+        if (chargerConnected != candidateChargerConnected_) {
+            candidateChargerConnected_ = chargerConnected;
             chargerChangedAt_ = now;
         }
-        if (candidateCharging_ != stableCharging_ &&
+        if (candidateChargerConnected_ != stableChargerConnected_ &&
             static_cast<uint32_t>(now - chargerChangedAt_) >= Config::Ota::CHARGER_DEBOUNCE_MS) {
-            stableCharging_ = candidateCharging_;
-            events |= statusSoundFlag(stableCharging_ ? StatusSound::ChargerConnected
-                                                     : StatusSound::ChargerDisconnected);
+            stableChargerConnected_ = candidateChargerConnected_;
+            events |= statusSoundFlag(stableChargerConnected_ ? StatusSound::ChargerConnected
+                                                              : StatusSound::ChargerDisconnected);
         }
         if (connected != connected_) {
             connected_ = connected;
@@ -47,7 +47,8 @@ public:
             if (batteryPercent <= Config::Energy::LOW_BATTERY_PERCENT) lowBattery_ = true;
             else if (batteryPercent > Config::Energy::LOW_BATTERY_RECOVERY_PERCENT) lowBattery_ = false;
         }
-        warningEnabled_ = lowBattery_ && batteryAvailable && !charging && !stableCharging_;
+        warningEnabled_ = lowBattery_ && batteryAvailable && !chargerConnected &&
+                          !stableChargerConnected_;
         if (!warningEnabled_) {
             warningSent_ = false;
         } else if (!warningSent_ ||
@@ -63,8 +64,8 @@ public:
 
 private:
     bool initialized_ = false;
-    bool stableCharging_ = false;
-    bool candidateCharging_ = false;
+    bool stableChargerConnected_ = false;
+    bool candidateChargerConnected_ = false;
     bool connected_ = false;
     bool lowBattery_ = false;
     bool warningEnabled_ = false;

@@ -95,12 +95,12 @@ bool Sound::initializeStatusSounds() {
     return statusSoundLoaded;
 }
 
-void Sound::updateStatusSounds(bool charging, bool connected, bool batteryAvailable,
+void Sound::updateStatusSounds(bool chargerConnected, bool connected, bool batteryAvailable,
                               uint8_t batteryPercent, uint32_t now) {
     if (!statusSoundLoaded) return;
     xSemaphoreTake(effectMutex, portMAX_DELAY);
     const uint8_t events = statusSoundEvents.update(
-        charging, connected, batteryAvailable, batteryPercent, now);
+        chargerConnected, connected, batteryAvailable, batteryPercent, now);
     if (!statusSoundEvents.warningEnabled()) statusSoundSequence.cancelLowBattery();
     for (StatusSound event : {StatusSound::ChargerConnected, StatusSound::ChargerDisconnected,
                              StatusSound::BluetoothConnected, StatusSound::BluetoothDisconnected,
