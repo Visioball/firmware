@@ -3,6 +3,10 @@
 #include <cmath>
 #include <limits>
 
+#ifdef ARDUINO
+#include "Arduino.h"
+#endif
+
 #include "Adafruit_NeoPixel.h"
 #include "Ball.h"
 #include "light/Light.h"
@@ -11,7 +15,6 @@
 #include "light/LEDPositions.h"
 #include "light/effects/LavaGlow.h"
 #include "light/effects/HorizontalSplit.h"
-#include "light/effects/SingleLED.h"
 #include "light/effects/Solid.h"
 #include "light/effects/ChargingFlow.h"
 #include "sound/StatusSounds.h"
@@ -42,6 +45,19 @@ public:
   int clearCount = 0;
   int showCount = 0;
 };
+
+#ifdef ARDUINO
+class BatteryDisplayOutput : public FakeLightOutput {
+public:
+  void show() override {
+    if (pixels[0].red > peakRed) peakRed = pixels[0].red;
+    if (pixels[0].green > peakGreen) peakGreen = pixels[0].green;
+    FakeLightOutput::show();
+  }
+  uint8_t peakRed = 0;
+  uint8_t peakGreen = 0;
+};
+#endif
 
 class FakeSound : public ISound {
 public:
@@ -83,15 +99,6 @@ public:
   int updateCount = 0;
 };
 
-class RecordingLightEffect : public ILightEffect {
-public:
-  bool update(LED &, const Spatial &, const MotionState &motion) const override {
-    observed = motion;
-    return true;
-  }
-  mutable MotionState observed;
-};
-
 void testBallInterfaces() {
   FakeMotion motion;
   FakeLight light;
@@ -110,16 +117,6 @@ void testBallInterfaces() {
   assert(!ball.update());
   assert(light.updateCount == 2 && sound.updateCount == 2);
 
-  FakeLightOutput output;
-  Orientation orientation;
-  Spatial spatial(orientation);
-  Light actualLight(output, spatial, motion, 1);
-  RecordingLightEffect effect;
-  motion.motionState.activityLevel = 0.75f;
-  actualLight.setEffect(effect);
-  actualLight.setEnabled(true);
-  assert(actualLight.update());
-  assert(effect.observed.activityLevel == 0.75f);
 }
 
 class FakeMotionSensor : public IMotionSensor {
@@ -294,16 +291,6 @@ void testLinearAcceleration() {
   audio.setMotion(motion.state());
   assert(audio.intervalSeconds() < 0.32f);
   assert(audio.advance(1.0f / (audio.intervalSeconds() * 1000.0f)));
-  Spatial spatial(orientation);
-  FakeLightOutput output;
-  Light light(output, spatial, motion, 1);
-  RecordingLightEffect effect;
-  light.setEffect(effect);
-  light.setEnabled(true);
-  assert(light.update());
-  assert(effect.observed.linearAccelerationValid && effect.observed.movementStarted);
-  assert(effect.observed.activityLevel == motion.state().activityLevel);
-
   sensor.nextSample.acceleration = {0, 0, std::numeric_limits<float>::quiet_NaN()};
   assert(motion.update());
   assert(!motion.getLinearAcceleration(acceleration));
@@ -422,33 +409,34 @@ void testLightStatusLifecycle() {
   assert(motion.begin() && motion.update());
   Spatial spatial(orientation);
   FakeLightOutput output;
-  Light light(output, spatial, motion, 72);
   std::array<Vector3, 72> positions;
   positions.fill({0, 0, 1});
-  assert(light.begin(positions.data(), false));
+  Light light(output, spatial, motion, positions.data(), positions.size());
+  assert(light.begin(false));
   LightSettings settings;
   settings.enabled = false;
   settings.intensity = 77;
   settings.red = 12;
   settings.green = 34;
   settings.blue = 56;
-  light.setSettings(settings);
+  assert(light.setSettings(settings));
 
   light.updateStatus(false, 500);
-  assert(!light.isEnabled() && light.update());
+  assert(light.update());
+  assert(output.pixels[0].red == 0 && output.pixels[0].green == 0);
   light.updateStatus(true, 500);
   assert(light.update());
   assert(output.pixels[1].green > 0);
   light.updateStatus(false, 600);
-  assert(!light.isEnabled() && light.update());
+  assert(light.update());
   for (const Color &pixel : output.pixels) {
     assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
   }
   assert(!light.settings().enabled && light.settings().intensity == 77);
 
   settings.enabled = true;
-  light.setSettings(settings);
-  light.applySettings(true);
+  assert(light.setSettings(settings));
+  light.applyConnectionState(true);
   light.updateStatus(true, 700);
   assert(light.update());
   assert(output.pixels[1].green > 0);
@@ -456,13 +444,10 @@ void testLightStatusLifecycle() {
   assert(light.update());
   assert(output.pixels[0].red == 12 && output.pixels[0].green == 34 &&
          output.pixels[0].blue == 56);
-  light.applySettings(false);
+  light.applyConnectionState(false);
   light.updateStatus(false, 900);
-  assert(!light.isEnabled());
-  light.renderStartupBatteryLevel(50, 250);
-  assert(output.brightness == 77);
-  assert(output.pixels[0].red == 255 && output.pixels[0].green == 255);
-  assert(output.pixels[63].red == 0 && output.pixels[63].green == 0);
+  assert(light.update());
+  assert(output.pixels[0].red == 0 && output.pixels[0].green == 0);
   light.clear();
   for (const Color &pixel : output.pixels) {
     assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
@@ -490,6 +475,35 @@ void testLightStatusLifecycle() {
   light.updateStatus(true, 1500);
   assert(light.update());
   assert(output.pixels[2].green - beforeWrap <= 1);
+
+  settings = light.settings();
+  settings.effect = LightEffectType::Solid;
+  settings.red = 91;
+  settings.green = 19;
+  settings.blue = 7;
+  assert(light.setSettings(settings));
+  light.applyConnectionState(true);
+  assert(light.update());
+  assert(output.pixels[1].green > 0 && output.pixels[1].red == 0);
+  light.updateStatus(false, 1600);
+  assert(light.update());
+  assert(output.pixels[0].red == 91 && output.pixels[0].green == 19 &&
+         output.pixels[0].blue == 7);
+  assert(light.settings().effect == LightEffectType::Solid);
+
+  settings.effect = static_cast<LightEffectType>(255);
+  assert(!light.setSettings(settings));
+  assert(light.settings().effect == LightEffectType::Solid);
+  assert(light.update() && output.pixels[0].red == 91);
+  settings.effect = static_cast<LightEffectType>(3);
+  assert(!light.setSettings(settings));
+  assert(light.settings().effect == LightEffectType::Solid);
+  assert(light.update() && output.pixels[0].red == 91);
+  settings.effect = LightEffectType::LavaGlow;
+  assert(light.setSettings(settings));
+  light.updateStatus(false, 2000);
+  assert(light.update());
+  assert(output.pixels[0].red > 0);
 }
 
 void testStartupBatteryIndicator() {
@@ -516,6 +530,25 @@ void testStartupBatteryIndicator() {
   }
   assert(ChargingFlow::startupBatteryColor(0, 100, 0).green == 0);
   assert(ChargingFlow::startupBatteryColor(0, 100, 500).green == 0);
+
+#ifdef ARDUINO
+  FakeMotion motion;
+  Orientation orientation;
+  Spatial spatial(orientation);
+  BatteryDisplayOutput output;
+  std::array<Vector3, 72> positions{};
+  Light light(output, spatial, motion, positions.data(), positions.size());
+  testTimeMs = 0;
+  assert(light.showStartupBatteryLevel(50));
+  assert(testTimeMs == ChargingFlow::STARTUP_BATTERY_DURATION_MS);
+  assert(output.showCount == 51 && output.brightness == light.settings().intensity);
+  assert(output.peakRed == 255 && output.peakGreen == 255);
+  for (const Color &pixel : output.pixels) {
+    assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
+  }
+  Light tooMany(output, spatial, motion, positions.data(), 73);
+  assert(!tooMany.showStartupBatteryLevel(50));
+#endif
 }
 
 void testStatusSoundEvents() {
@@ -782,7 +815,10 @@ int main() {
   assert(sensor.clearCount == 2);
   Spatial spatial(orientationEstimate);
   FakeLightOutput output;
-  Light light(output, spatial, motion, 45);
+  std::array<Vector3, 72> positions{};
+  positions.fill({0, 0, 1});
+  Light light(output, spatial, motion, positions.data(), 45);
+  assert(light.begin(false));
   FakeSound sound;
   Ball ball(motion, light, sound);
   Color red;
@@ -791,13 +827,18 @@ int main() {
   Solid solid(red);
 
   FakeLightOutput limitedOutput;
-  Light limitedLight(limitedOutput, spatial, motion, 1);
-  limitedLight.setEffect(solid);
-  limitedLight.setEnabled(true);
+  Light limitedLight(limitedOutput, spatial, motion, positions.data(), 1);
+  assert(limitedLight.begin(true));
+  LightSettings limitedSettings;
+  limitedSettings.effect = LightEffectType::Solid;
+  limitedSettings.red = 255;
+  limitedSettings.green = 0;
+  limitedSettings.blue = 0;
   for (const auto &sample : std::array<std::array<uint8_t, 2>, 6>{{
            {{0, 0}}, {{1, 0}}, {{40, 16}}, {{128, 50}}, {{254, 100}}, {{255, 100}}
        }}) {
-    limitedLight.setLevel(sample[0]);
+    limitedSettings.intensity = sample[0];
+    assert(limitedLight.setSettings(limitedSettings));
     assert(limitedLight.update());
     assert(limitedOutput.brightness == sample[1]);
   }
@@ -861,42 +902,48 @@ int main() {
 
   assert(light.update());
   assert(output.showCount == 1);
-  light.setEnabled(true);
-  assert(!light.update());
-  assert(output.showCount == 1);
-  light.setEffect(solid);
-  light.setLevel(15);
+  LightSettings lightSettings;
+  lightSettings.effect = LightEffectType::Solid;
+  lightSettings.red = 255;
+  lightSettings.green = 0;
+  lightSettings.blue = 0;
+  lightSettings.intensity = 15;
+  assert(light.setSettings(lightSettings));
+  light.applyConnectionState(true);
   assert(light.update());
   assert(output.showCount == 2);
   assert(output.brightness == 6);
   for (size_t i = 0; i < output.pixels.size(); ++i) {
     assert(output.pixels[i].red == (i < 45 ? 255 : 0));
-    assert(output.pixels[i].white == (i < 45 ? 42 : 0));
+    assert(output.pixels[i].white == 0);
   }
 
-  HorizontalSplit split(red, Color{});
-  light.setEffect(split);
-  assert(!light.update());
-  assert(output.showCount == 2);
-  assert(light.setPosition(0, position));
-  assert(!light.setPosition(72, position));
-  assert(!light.update());
-  assert(output.showCount == 2);
-
-  light.setEnabled(false);
+  LED solidLed;
+  assert(solid.update(solidLed, spatial, motion.state()));
+  assert(solidLed.color.white == 42);
+  lightSettings.enabled = false;
+  assert(light.setSettings(lightSettings));
   assert(light.update());
   assert(output.showCount == 3);
   for (const Color &pixel : output.pixels) {
     assert(pixel.red == 0 && pixel.white == 0);
   }
 
-  Light allLeds(output, spatial, motion, 72);
-  allLeds.setEffect(solid);
-  allLeds.setEnabled(true);
+  Light allLeds(output, spatial, motion, positions.data(), positions.size());
+  assert(allLeds.begin(true));
+  lightSettings.enabled = true;
+  assert(allLeds.setSettings(lightSettings));
   assert(allLeds.update());
   assert(output.pixels[71].red == 255);
-  Light tooMany(output, spatial, motion, 73);
+  Light tooMany(output, spatial, motion, positions.data(), 73);
+  assert(!tooMany.begin(true));
   assert(!tooMany.update());
+  Light noPositions(output, spatial, motion, nullptr, 1);
+  assert(!noPositions.begin(true));
+  assert(noPositions.setSettings(lightSettings));
+  assert(!noPositions.update());
+  noPositions.updateStatus(true, 500);
+  assert(!noPositions.update());
 
   assert(sound.update());
   sound.succeeds = false;
@@ -904,13 +951,10 @@ int main() {
   sound.succeeds = true;
 
   sound.updateCount = 0;
-  light.setEffect(solid);
-  light.setEnabled(true);
+  assert(light.setSettings(lightSettings));
   const int previousShows = output.showCount;
   sound.observedOutput = &output;
-  assert(ball.updateMotion());
-  assert(sound.updateCount == 0 && output.showCount == previousShows);
-  assert(ball.updateOutputs());
+  assert(ball.update());
   assert(sound.showCountAtUpdate == previousShows);
   assert(output.showCount == previousShows + 1);
   assert(sound.updateCount == 1);
@@ -920,9 +964,13 @@ int main() {
   sound.succeeds = true;
 
   sound.updateCount = 0;
-  light.setEffect(split);
+  lightSettings.effect = LightEffectType::HorizontalSplit;
+  assert(light.setSettings(lightSettings));
+  const MotionSample previousSample = sensor.nextSample;
+  sensor.nextSample.gyroscope.x = std::numeric_limits<float>::quiet_NaN();
   assert(!ball.update());
   assert(sound.updateCount == 1);
+  sensor.nextSample = previousSample;
 
   sensor.readSucceeds = false;
   sound.updateCount = 0;
@@ -977,13 +1025,16 @@ int main() {
   assert(std::fabs(world.z + 1.0f) < 0.001f);
 
   FakeLightOutput orientationOutput;
-  Light orientationLight(orientationOutput, orientationSpatial, orientationMotion, 2);
-  HorizontalSplit orientationSplit(red, Color{});
-  orientationLight.setEffect(orientationSplit);
-  orientationLight.setEnabled(true);
-  assert(orientationLight.setPosition(0, localZ));
+  const Vector3 orientationPositions[] = {localZ, {0, 0, -1}};
+  Light orientationLight(orientationOutput, orientationSpatial, orientationMotion,
+                         orientationPositions, 2);
+  assert(orientationLight.begin(true));
+  LightSettings orientationSettings;
+  orientationSettings.red = 255;
+  orientationSettings.green = 0;
+  orientationSettings.blue = 0;
+  assert(orientationLight.setSettings(orientationSettings));
   localZ.z = -1.0f;
-  assert(orientationLight.setPosition(1, localZ));
   assert(orientationLight.update());
   assert(orientationOutput.pixels[0].red == 0);
   assert(orientationOutput.pixels[1].red == 255);
@@ -1018,29 +1069,23 @@ int main() {
   Motion mappedMotion(mappedSensor, mappedOrientation);
   Spatial mappedSpatial(mappedOrientation);
   FakeLightOutput mappedOutput;
-  Light mappedLight(mappedOutput, mappedSpatial, mappedMotion, LED_POSITION_COUNT);
-  SingleLED singleLED(LED_POSITIONS, LED_POSITION_COUNT, red);
+  Light mappedLight(mappedOutput, mappedSpatial, mappedMotion, LED_POSITIONS, LED_POSITION_COUNT);
   HorizontalSplit mappedSplit(red, Color{});
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedLight.setPosition(i, LED_POSITIONS[i]));
-  }
-  mappedLight.setEffect(singleLED);
-  mappedLight.setEnabled(true);
+  assert(mappedLight.begin(true));
+  LightSettings mappedSettings;
+  mappedSettings.effect = LightEffectType::HorizontalSplit;
+  mappedSettings.red = 255;
+  mappedSettings.green = 0;
+  mappedSettings.blue = 0;
+  assert(mappedLight.setSettings(mappedSettings));
   assert(!mappedLight.update());
   assert(mappedOutput.showCount == 0);
 
   assert(mappedMotion.begin());
   assert(mappedMotion.update());
-  mappedLight.setEffect(mappedSplit);
   assert(mappedLight.update());
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i >= 9 ? 255 : 0));
-  }
-
-  mappedLight.setEffect(singleLED);
-  assert(mappedLight.update());
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedOutput.pixels[i].red == (i == 9 ? 255 : 0));
   }
 
   HorizontalSplit fadingSplit({255, 0, 64, 200}, {0, 200, 64, 0});
@@ -1069,31 +1114,10 @@ int main() {
   fadingLed.hasPosition = false;
   assert(!fadingSplit.update(fadingLed, mappedSpatial, mappedMotion.state()));
 
-  mappedSensor.nextSample.acceleration.z = 2.0f;
-  mappedSensor.nextSample.gyroscope.x = 80.0f;
-  for (int i = 0; i < 100; ++i) {
-    assert(mappedMotion.update());
-  }
-  assert(mappedLight.update());
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedOutput.pixels[i].red == (i == 14 ? 255 : 0));
-  }
-
-  mappedSensor.nextSample.gyroscope.x = 0.0f;
-  mappedSensor.nextSample.acceleration.x = 0.8660254f;
-  mappedSensor.nextSample.acceleration.z = 0.5f;
-  assert(mappedMotion.begin());
-  assert(mappedMotion.update());
-  assert(mappedLight.update());
-  for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
-    assert(mappedOutput.pixels[i].red == (i == 12 ? 255 : 0));
-  }
-
   mappedSensor.nextSample.acceleration.x = 0.0f;
   mappedSensor.nextSample.acceleration.z = -1.0f;
   assert(mappedMotion.begin());
   assert(mappedMotion.update());
-  mappedLight.setEffect(mappedSplit);
   assert(mappedLight.update());
   for (size_t i = 0; i < LED_POSITION_COUNT; ++i) {
     assert(mappedOutput.pixels[i].red == (i < 9 ? 255 : 0));

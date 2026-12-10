@@ -3,6 +3,5 @@
 enum class LightEffectType { 
     HorizontalSplit, 
     Solid, 
-    LavaGlow,
-    SingleLED
+    LavaGlow
 };

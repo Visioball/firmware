@@ -103,23 +103,26 @@ bool BleController::begin(bool chargingAvailable, bool charging) {
 }
 
 void BleController::applyConfiguration() {
-    ConfigurationUpdate update;
-    while (receiveConfiguration(update)) {
-        if (update.hasAudioMode && !sound_.selectEffectIndex(update.audioModeIndex)) {
-            LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", update.audioModeIndex);
+    ConfigurationUpdate ConfigUpdate;
+    while (receiveConfiguration(ConfigUpdate)) {
+        if (ConfigUpdate.hasAudioMode && !sound_.selectEffectIndex(ConfigUpdate.audioModeIndex)) {
+            LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", ConfigUpdate.audioModeIndex);
         }
-        if (update.hasVolume) sound_.setMasterVolume(update.volume);
-        LightSettings settings = light_.settings();
-        if (update.hasLightStatus) settings.enabled = update.light.enabled;
-        if (update.hasLightIntensity) settings.intensity = update.light.intensity;
-        if (update.hasLightColor) {
-            settings.red = update.light.red;
-            settings.green = update.light.green;
-            settings.blue = update.light.blue;
+        if (ConfigUpdate.hasVolume) sound_.setMasterVolume(ConfigUpdate.volume);
+        LightSettings settings = light_.getSettings();
+        if (ConfigUpdate.hasLightStatus) settings.enabled = ConfigUpdate.lightSettings.enabled;
+        if (ConfigUpdate.hasLightIntensity) settings.intensity = ConfigUpdate.lightSettings.intensity;
+        if (ConfigUpdate.hasLightColor) {
+            settings.red = ConfigUpdate.lightSettings.red;
+            settings.green = ConfigUpdate.lightSettings.green;
+            settings.blue = ConfigUpdate.lightSettings.blue;
         }
-        if (update.hasLightStatus || update.hasLightIntensity || update.hasLightColor) {
-            light_.setSettings(settings);
-            light_.applySettings(bleLinkState() != BleLinkState::Disconnected);
+        if (ConfigUpdate.hasLightStatus || ConfigUpdate.hasLightIntensity || ConfigUpdate.hasLightColor) {
+            if (!light_.setSettings(settings)) {
+                LOG_PRINTLN("[BLE] Invalid light effect");
+                continue;
+            }
+            light_.applyConnectionState(bleLinkState() != BleLinkState::Disconnected);
         }
     }
 }
@@ -128,14 +131,14 @@ void BleController::updateConnection(uint32_t now) {
     const BleLinkState link = bleLinkState();
     if (energy_.updateBleConnection(link == BleLinkState::Connected,
                                     link == BleLinkState::Lost, now)) {
-        light_.applySettings(link != BleLinkState::Disconnected);
+        light_.applyConnectionState(link != BleLinkState::Disconnected);
     }
 }
 
 CommunicationProtocol::DeviceStatus BleController::deviceStatus(bool chargingAvailable, bool charging) {
     CommunicationProtocol::DeviceStatus status;
-    status.lightEnabled = light_.settings().enabled;
-    status.lightIntensity = light_.settings().intensity;
+    status.lightEnabled = light_.getSettings().enabled;
+    status.lightIntensity = light_.getSettings().intensity;
     status.audioPlaying = IsPlayingBLE();
     status.audioVolume = static_cast<uint8_t>(std::round(sound_.getMasterVolume()));
     status.batteryAvailable = energy_.getCachedBatteryLevel(status.batteryLevel, millis());

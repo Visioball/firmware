@@ -10,7 +10,7 @@ struct ConfigurationUpdate {
     bool hasLightStatus = false;
     bool hasLightIntensity = false;
     bool hasLightColor = false;
-    LightSettings light;
+    LightSettings lightSettings;
 };
 
 enum class ConfigurationParseResult {
