@@ -45,6 +45,7 @@ class Light : public ILight {
   void applyConnectionState(bool connectionAllowsLight);
   void updateStatus(bool charging, uint32_t now);
   void clear();
+  bool showStartupBatteryFrame(uint8_t percent, uint32_t elapsedMs);
 #ifdef ARDUINO
   bool showStartupBatteryLevel(uint8_t percent);
 #endif

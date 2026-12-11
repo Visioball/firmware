@@ -14,6 +14,7 @@ project.
 |---|---|
 | Understand what the ball does | [How the ball works](#how-the-ball-works) |
 | Put new software on the ball | [Get ready](#get-ready) and [upload to the ball](#upload-to-the-ball) |
+| Preview light effects without the ball | [LED preview](#led-preview) |
 | Solve a problem | [Troubleshooting](#troubleshooting) |
 | Read technical details | [Technical reference](docs/TECHNICAL-REFERENCE.md) |
 
@@ -33,6 +34,49 @@ up again.
 The ball uses an **ESP32-S3-DevKitC-1 N32R16**. The other board settings in
 this project are for prototypes without complete hardware; do not use them
 for this ball.
+
+## LED preview
+
+The local preview runs the firmware light pipeline with the 72 Fusion LED
+position vectors. It does not connect to or change the ball.
+
+1. Install Node.js and a native C++17 compiler (`g++`, `clang++`, or `zig`)
+   and make both available on your PATH. Alternatively, place Zig in
+   `.cache\led-preview\compiler`, or set `CXX` to the compiler executable
+   before starting VS Code or the preview terminal. The compiler used for
+   ESP32 firmware is not a native desktop compiler.
+2. In VS Code, run **Tasks: Run Task** and choose **Visioball: LED preview**.
+   Alternatively, run `node tools\led-preview\server.js` in the project terminal.
+   Wait for `Firmware preview built successfully`.
+3. Use **Simple Browser: Show** in the VS Code command palette and open
+   the URL printed in the terminal (normally `http://127.0.0.1:4173`). You can
+   also use a regular browser. Keep the task running while using the preview;
+   if it stops, restart it and open its URL again.
+4. Drag the ball to rotate it, or flick it to keep it spinning. Use **Roll
+   left/right** to rotate around the viewing axis and **Reset rotation** to
+   stop and reset it. Choose an effect and color and adjust intensity.
+   Labels identify LEDs B01–B36 and T01–T36. The charging option overrides
+   the selected effect as it does in the firmware.
+   To preview the one-time startup battery indication, choose a battery level
+   and click **Play startup battery**; click again to restart it.
+5. After changing effect code, click **Rebuild firmware preview**. For a new
+   effect, add it to `LightEffectType` and `LightEffectRegistry` as for the
+   firmware. Build errors appear in the preview and terminal. Stop the task
+   or press Ctrl+C in the terminal when finished.
+
+The preview uses simulated orientation and stationary motion values, not live
+BMI270 readings. Monitor colors, brightness, and the spherical rendering are
+approximations, with lit LEDs enhanced for visibility; check the real ball for
+final visual and hardware validation.
+LavaGlow uses its own colors, and not every effect uses the selected color.
+The server listens only on localhost. To change its port, set
+`LED_PREVIEW_PORT` before starting it and open the corresponding URL.
+
+With the preview running, check its geometry, rotation and effects using
+`node --test tools\led-preview\preview.test.js`. If using another port, set
+`LED_PREVIEW_URL` to that preview's URL before running the test.
+The display and spin checks run without the server:
+`node --test tools\led-preview\preview-ui.test.js`.
 
 ## Get ready
 

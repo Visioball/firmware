@@ -1,0 +1,15 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Visioball: LED preview",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}\\tools\\led-preview\\server.js"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    }
+  ]
+}

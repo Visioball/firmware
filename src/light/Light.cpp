@@ -68,18 +68,24 @@ bool Light::update() {
   return true;
 }
 
+bool Light::showStartupBatteryFrame(uint8_t percent, uint32_t elapsedMs) {
+  if (activeLedCount_ > leds_.size()) return false;
+  output_.setBrightness(settings_.intensity);
+  output_.clear();
+  for (size_t i = 0; i < activeLedCount_; ++i) {
+    output_.setPixel(i, ChargingFlow::startupBatteryColor(i, percent, elapsedMs));
+  }
+  output_.show();
+  return true;
+}
+
 #ifdef ARDUINO
 bool Light::showStartupBatteryLevel(uint8_t percent) {
   if (activeLedCount_ > leds_.size()) return false;
   const uint32_t startedAt = millis();
   uint32_t elapsed = 0;
   while (elapsed < ChargingFlow::STARTUP_BATTERY_DURATION_MS) {
-    output_.setBrightness(settings_.intensity);
-    output_.clear();
-    for (size_t i = 0; i < activeLedCount_; ++i) {
-      output_.setPixel(i, ChargingFlow::startupBatteryColor(i, percent, elapsed));
-    }
-    output_.show();
+    if (!showStartupBatteryFrame(percent, elapsed)) return false;
     delay(10);
     elapsed = millis() - startedAt;
   }

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visioball LED preview</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p class="eyebrow">VISIOBALL / DEVELOPER TOOLS</p>
+        <h1>LED preview</h1>
+        <p>Drag the ball to rotate it. The preview runs the firmware's light effects.</p>
+      </div>
+      <button id="rebuild">Rebuild firmware preview</button>
+    </header>
+    <div id="status" role="status">Starting preview…</div>
+    <div class="layout">
+      <section class="viewport" aria-label="Rotatable ball preview">
+        <canvas id="ball" aria-label="LED ball. Drag to rotate."></canvas>
+        <div class="viewport-footer">
+          <div class="viewport-actions">
+            <span>Drag to rotate · Flick to spin · Roll around the viewing axis</span>
+            <div class="rotation-controls">
+              <button id="roll-left">Roll left</button>
+              <button id="roll-right">Roll right</button>
+              <button id="reset">Reset rotation</button>
+            </div>
+          </div>
+          <div class="battery-controls">
+            <label for="battery-percent">Startup battery <output id="battery-value">75%</output></label>
+            <input id="battery-percent" type="range" min="0" max="100" value="75">
+            <button id="startup-battery" disabled>Play startup battery</button>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <h2>Light settings</h2>
+        <label for="effect">Effect</label>
+        <select id="effect"></select>
+        <label for="color">Color</label>
+        <input id="color" type="color" value="#00ffc8">
+        <label for="intensity">Intensity <output id="intensity-value">40</output></label>
+        <input id="intensity" type="range" min="0" max="255" value="40">
+        <label class="checkbox"><input id="charging" type="checkbox"> Charging override</label>
+        <label class="checkbox"><input id="labels" type="checkbox"> Show LED labels</label>
+        <div class="note">
+          <strong>How it works</strong>
+          <p>Uses the 72 Fusion vectors and the actual firmware light pipeline.
+            Rotation simulates orientation; motion sensor activity is stationary.
+            The screen approximates LED color and brightness. LED labels are
+            B01–B36 and T01–T36.</p>
+          <p>To preview new effects, register them in the firmware, then rebuild.
+            Rebuilding does not upload code to the ball.</p>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
