@@ -55,7 +55,7 @@ bool Light::update() {
   if (!effect) return false;
   const MotionState motion = motion_.state();
   for (size_t i = 0; i < activeLedCount_; ++i) {
-    if (!effect->update(leds_[i], spatial_, motion)) return false;
+    if (!(*effect).update(leds_[i], spatial_, motion)) return false;
   }
   const uint8_t brightness = static_cast<uint8_t>(
       (static_cast<uint16_t>(settings_.intensity) * MAX_BRIGHTNESS + 127) / 255);
