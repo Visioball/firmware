@@ -8,6 +8,7 @@
 #include "interfaces/IMotion.h"
 #include "light/LEDPositions.h"
 #include "light/Light.h"
+#include "light/effects/StartupBatteryEffect.h"
 #include "motion/Motion.h"
 
 namespace {
@@ -85,7 +86,7 @@ int main() {
     std::cout << '"' << effects[i].name << '"';
   }
   std::cout << "],\"startupBatteryDurationMs\":"
-            << ChargingFlow::STARTUP_BATTERY_DURATION_MS << "}" << std::endl;
+            << StartupBatteryEffect::DURATION_MS << "}" << std::endl;
 
   Orientation orientation;
   Spatial spatial(orientation);
@@ -126,10 +127,29 @@ int main() {
       std::cout << "{\"error\":\"Effect is not registered in LightEffectRegistry\"}" << std::endl;
       continue;
     }
-    light.updateStatus(charging != 0, time);
-    const bool updated = startup
-        ? light.showStartupBatteryFrame(static_cast<uint8_t>(batteryPercent), batteryElapsed)
-        : light.update();
+    bool updated = false;
+    if (startup && batteryElapsed >= StartupBatteryEffect::DURATION_MS) {
+      const uint32_t startedAt = time - batteryElapsed;
+      if (!light.startStartupBatteryEffect(static_cast<uint8_t>(batteryPercent), startedAt)) {
+        std::cout << "{\"error\":\"Could not start startup battery preview\"}" << std::endl;
+        continue;
+      }
+      light.updateStatus(charging != 0, time);
+      output.setBrightness(static_cast<uint8_t>(intensity));
+      light.clear();
+      updated = true;
+    } else if (startup) {
+      const uint32_t startedAt = time - batteryElapsed;
+      if (!light.startStartupBatteryEffect(static_cast<uint8_t>(batteryPercent), startedAt)) {
+        std::cout << "{\"error\":\"Could not start startup battery preview\"}" << std::endl;
+        continue;
+      }
+      light.updateStatus(charging != 0, time);
+      updated = light.update();
+    } else {
+      light.updateStatus(charging != 0, time);
+      updated = light.update();
+    }
     if (!updated) {
       std::cout << "{\"error\":\"Firmware light update failed\"}" << std::endl;
       continue;

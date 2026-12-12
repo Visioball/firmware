@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "light/Color.h"
 #ifdef ARDUINO
 #include <Arduino.h>
 #endif
@@ -68,7 +69,12 @@ namespace Config {
     }
 
     namespace Light {
-        constexpr bool SECOND_OUTPUT_ENABLED = false; // DevKit: GPIO 39 sends LEDs 37-72
+        constexpr bool SECOND_OUTPUT_ENABLED = false;               // DevKit: GPIO 39 sends LEDs 37-72
+        constexpr Color EMPTY_BATTERY_COLOR = {255, 0, 0, 0};       //RED
+        constexpr Color LOW_BATTERY_COLOR = {255, 96, 0, 0};        //ORANGE
+        constexpr Color MEDIUM_BATTERY_COLOR = {255, 255, 0, 0};    //YELLOW
+        constexpr Color HIGH_BATTERY_COLOR = {128, 255, 0, 0};      //LIME
+        constexpr Color FULL_BATTERY_COLOR = {0, 255, 0, 0};        //GREEN
     }
 
     namespace System {
@@ -104,9 +110,12 @@ namespace Config {
         constexpr uint16_t FULL_BATTERY_MILLIVOLTS = 4180;
         constexpr uint16_t FULL_RECOVERY_MILLIVOLTS = 4150;
         constexpr uint8_t FULL_STABLE_INTERVALS = 2;
-        constexpr uint8_t LOW_BATTERY_PERCENT = 10;
-        constexpr uint8_t LOW_BATTERY_RECOVERY_PERCENT = 15;
-        constexpr uint32_t LOW_BATTERY_WARNING_MS = 10 * 1000;
+        constexpr uint8_t EMPTY_BATTERY_PERCENT = 10;
+        constexpr uint8_t LOW_BATTERY_PERCENT = 25;
+        constexpr uint8_t MEDIUM_BATTERY_PERCENT = 50;
+        constexpr uint8_t HIGH_BATTERY_PERCENT = 75;
+        constexpr uint8_t EMPTY_BATTERY_RECOVERY_PERCENT = 15; 
+        constexpr uint32_t EMPTY_BATTERY_WARNING_MS = 10 * 1000;
         constexpr uint32_t INTERRUPT_RETRY_MS = 1000;                 // 1 second
         constexpr uint32_t BATTERY_DIVIDER_TOP_OHMS = 47000;
         constexpr uint32_t BATTERY_DIVIDER_BOTTOM_OHMS = 100000;

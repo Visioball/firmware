@@ -32,8 +32,9 @@
           <div class="battery-controls">
             <label for="battery-percent">Startup battery <output id="battery-value">75%</output></label>
             <input id="battery-percent" type="range" min="0" max="100" value="75">
-            <button id="startup-battery" disabled>Play startup battery</button>
+            <button id="startup-battery" aria-describedby="battery-legend" disabled>Play startup battery</button>
           </div>
+          <p id="battery-legend" class="battery-legend">0–10% red (2 flashes/s) · 11–100% pulse once/s: 11–25% orange · 26–50% yellow · 51–75% lime · 76–100% green</p>
         </div>
       </section>
       <aside>

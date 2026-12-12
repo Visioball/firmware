@@ -18,12 +18,16 @@ let startupFrame = false;
 let rotation = [1, 0, 0, 0];
 let pointer = null;
 let spin = { x: 0, y: 0 };
+let rollAnimation = null;
 let lastAnimationTime = null;
 let available = false;
 let lastError = '';
 let batteryDuration = 0;
 let batteryPreview = null;
 const started = performance.now();
+const unlitColor = [57, 65, 74];
+const unlitOutline = [105, 115, 125];
+const litOutline = [240, 243, 246];
 
 function message(text, isError = false) {
   status.textContent = text;
@@ -97,9 +101,26 @@ function roll(angle) {
   rotation = multiply(axisAngle([0, -1, 0], angle), rotation);
   const length = Math.hypot(...rotation);
   rotation = rotation.map(value => value / length);
+}
+function advanceRoll(now) {
+  if (!rollAnimation) return;
+  const progress = Math.max(0, Math.min(1, (now - rollAnimation.startedAt) / 300));
+  const eased = progress * progress * (3 - 2 * progress);
+  roll(rollAnimation.angle * (eased - rollAnimation.eased));
+  rollAnimation.eased = eased;
+  if (progress === 1) rollAnimation = null;
+}
+function queueRoll(angle) {
+  if (pointer) return;
+  const now = performance.now();
+  advanceRoll(now);
+  const remaining = rollAnimation ? rollAnimation.angle * (1 - rollAnimation.eased) : 0;
+  const total = remaining + angle;
+  rollAnimation = Math.abs(total) < 1e-10 ? null : { angle: total, startedAt: now, eased: 0 };
   spin = { x: 0, y: 0 };
 }
 function draw(now) {
+  if (!pointer) advanceRoll(now);
   if (lastAnimationTime !== null && !pointer && (spin.x || spin.y)) {
     const dt = Math.min((now - lastAnimationTime) / 1000, 0.05);
     turn(spin.x * dt, spin.y * dt);
@@ -134,19 +155,23 @@ function draw(now) {
     const lit = peak > 0 && brightness > 0;
     const signal = Math.pow(peak / 255, 1 / 2.2);
     const level = !lit ? 0 : startupFrame
-      ? (0.48 + 0.52 * Math.pow(brightness / 255, 1 / 2.2)) * signal
+      ? 0.48 + 0.52 * Math.pow(brightness / 255, 1 / 2.2)
       : 0.48 + 0.52 * Math.pow(peak / 255 * brightness / 255, 1 / 2.2);
-    const rgb = channels.map(channel => Math.round((0.2 + 0.8 * channel / (peak || 1)) * level * 255));
+    const rgb = channels.map((channel, index) => {
+      const value = (0.2 + 0.8 * channel / (peak || 1)) * level * 255;
+      return Math.round(startupFrame ? unlitColor[index] + (value - unlitColor[index]) * signal : value);
+    });
     const fill = lit ? `rgb(${rgb.join(',')})` : '#39414a';
     const size = point.depth < 0 ? 4.5 : 6.5;
     ctx.globalAlpha = point.depth < 0 ? .65 : 1;
-    if (startupFrame && lit) ctx.globalAlpha *= signal;
-    if (lit) { ctx.shadowBlur = 16; ctx.shadowColor = fill; }
+    if (lit) { ctx.shadowBlur = startupFrame ? 16 * signal : 16; ctx.shadowColor = fill; }
     ctx.fillStyle = fill;
     ctx.beginPath(); ctx.arc(point.x, point.y, size, 0, Math.PI*2); ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = lit ? '#f0f3f6' : '#69737d';
-    ctx.lineWidth = lit ? 1.4 : 0.8;
+    ctx.strokeStyle = startupFrame && lit
+      ? `rgb(${unlitOutline.map((off, i) => Math.round(off + (litOutline[i] - off) * signal)).join(',')})`
+      : lit ? '#f0f3f6' : '#69737d';
+    ctx.lineWidth = lit ? (startupFrame ? 0.8 + 0.6 * signal : 1.4) : 0.8;
     ctx.stroke();
     if (labels.checked) {
       ctx.font = '10px system-ui'; ctx.fillStyle = '#eef4ff';
@@ -160,6 +185,7 @@ function draw(now) {
 canvas.addEventListener('pointerdown', event => {
   if (pointer) return;
   spin = { x: 0, y: 0 };
+  rollAnimation = null;
   pointer = { id: event.pointerId, samples: [{ x: event.clientX, y: event.clientY, time: performance.now() }] };
   canvas.setPointerCapture(event.pointerId);
 });
@@ -192,11 +218,12 @@ canvas.addEventListener('pointerup', event => {
 canvas.addEventListener('pointercancel', event => {
   if (pointer && event.pointerId === pointer.id) pointer = null;
 });
-document.querySelector('#roll-left').addEventListener('click', () => roll(-Math.PI / 4));
-document.querySelector('#roll-right').addEventListener('click', () => roll(Math.PI / 4));
+document.querySelector('#roll-left').addEventListener('click', () => queueRoll(Math.PI / 4));
+document.querySelector('#roll-right').addEventListener('click', () => queueRoll(-Math.PI / 4));
 document.querySelector('#reset').addEventListener('click', () => {
   rotation = [1, 0, 0, 0];
   spin = { x: 0, y: 0 };
+  rollAnimation = null;
 });
 intensity.addEventListener('input', () => { document.querySelector('#intensity-value').value = intensity.value; });
 batteryPercent.addEventListener('input', () => {

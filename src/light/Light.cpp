@@ -1,9 +1,6 @@
 #include "Light.h"
+#include "effects/StartupBatteryEffect.h"
 #include "motion/Motion.h"
-
-#ifdef ARDUINO
-#include <Arduino.h>
-#endif
 
 Light::Light(ILightOutput &output, const Spatial &spatial, const IMotion &motion,
              const Vector3 *positions, size_t count)
@@ -46,10 +43,13 @@ void Light::clear() {
 }
 
 bool Light::update() {
+  if (isStartupEffectActive()) {
+    return renderStartupBatteryFrame(effects_.getStartupBatteryEffect());
+  }
   if (!charging_ && (!settings_.enabled || !connectionAllowsLight_)) {
     clear();
     return true;
-  } // Check for connection, charging and 
+  } // Check for connection, charging and initialization
   if (!initialized_) return false;
   ILightEffect *effect = charging_ ? &effects_.getChargingEffect() : selectedEffect_;
   if (!effect) return false;
@@ -68,28 +68,24 @@ bool Light::update() {
   return true;
 }
 
-bool Light::showStartupBatteryFrame(uint8_t percent, uint32_t elapsedMs) {
+bool Light::startStartupBatteryEffect(uint8_t percent, uint32_t now) {
+  return initialized_ && effects_.getStartupBatteryEffect().start(percent, now);
+}
+
+bool Light::needsOutputPower() const {
+  return isStartupEffectActive() ||
+      (settings_.intensity > 0 &&
+       (charging_ || (settings_.enabled && connectionAllowsLight_)));
+}
+
+bool Light::renderStartupBatteryFrame(const StartupBatteryEffect &effect) {
   if (activeLedCount_ > leds_.size()) return false;
-  output_.setBrightness(settings_.intensity);
+  const Color color = effect.currentColor();
+  output_.setBrightness(MAX_BRIGHTNESS);
   output_.clear();
   for (size_t i = 0; i < activeLedCount_; ++i) {
-    output_.setPixel(i, ChargingFlow::startupBatteryColor(i, percent, elapsedMs));
+    output_.setPixel(i, color);
   }
   output_.show();
   return true;
 }
-
-#ifdef ARDUINO
-bool Light::showStartupBatteryLevel(uint8_t percent) {
-  if (activeLedCount_ > leds_.size()) return false;
-  const uint32_t startedAt = millis();
-  uint32_t elapsed = 0;
-  while (elapsed < ChargingFlow::STARTUP_BATTERY_DURATION_MS) {
-    if (!showStartupBatteryFrame(percent, elapsed)) return false;
-    delay(10);
-    elapsed = millis() - startedAt;
-  }
-  clear();
-  return true;
-}
-#endif

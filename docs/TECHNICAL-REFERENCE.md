@@ -322,12 +322,13 @@ inferred from battery voltage: samples are taken once per minute, and charging
 is confirmed after two consecutive intervals rising at least 15 mV/min. A
 voltage of at least 4.18 V that remains below that rise rate for two intervals
 is reported as full (not charging) and presented as 100%; full status clears
-below 4.15 V. Charger connection sounds still follow GPIO 8. At startup, the
-charging-path LEDs
-(1-3, 7-9 and 19-24) smoothly fade in and out once over 500 ms to show battery
-level: red when empty, yellow at 50%, green when full, with intermediate
-colors in between. Normal startup then continues. Unavailable battery
-readings skip this indication and log a warning.
+below 4.15 V. Charger connection sounds still follow GPIO 8. At startup or deep-sleep wake, all
+72 LEDs show the measured battery level for five seconds while the system
+task, Bluetooth and audio continue running. Levels 0–10% flash red twice per
+second; 11–25% pulse orange, 26–50% yellow, 51–75% lime and 76–100% green,
+each smoothly once per second. The indication overrides the selected light effect and
+charging display until it ends, then normal light behavior resumes.
+Unavailable battery readings skip this indication and log a warning.
 While BLE is disconnected, the blue NFC indicator repeatedly moves along
 zero-based LED indices 12-to-14, 17-to-15, 39-to-41 and 44-to-42. During
 charging, a green glow continuously cycles in parallel along the one-based
@@ -365,7 +366,9 @@ where the diagrams omit implementation details.
 - `src/light/`: `Light` (72 `LED`s), `LightSettings`,
   `Color`, `LightEffectType`, the `LEDOutput` adapter and the LED test mapping in
   `LEDPositions.h`; `LightEffectRegistry` and concrete effects (`Solid`,
-  `HorizontalSplit`, `LavaGlow`, `ChargingFlow`) live in `effects/`.
+  `HorizontalSplit`, `LavaGlow`, `ChargingFlow`, `StartupBatteryEffect`) live
+  in `effects/`. The startup battery effect is a temporary override, not a
+  user-selectable effect.
 - `src/sound/`: the `Sound` engine (six `Speaker`s) with the
   `ISoundEffect` implementations `Beep`, `Synth`, `SoundFont` and `WAV`,
   plus the `I2sOutput` adapter. SoundFont, WAV and Synth each have their
@@ -499,12 +502,11 @@ hardware geometry and ownership before implementing spatial effects.
 With a native C++ compiler, the model checks can be run without an ESP32:
 
 ```powershell
-g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp src\energy\Energy.cpp src\light\Light.cpp src\light\LEDOutput.cpp (Get-ChildItem src\light\effects -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
+g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp src\energy\Energy.cpp src\light\Light.cpp src\light\LEDOutput.cpp (Get-ChildItem src\light\effects -Recurse -Filter *.cpp | ForEach-Object { $_.FullName }) src\motion\Motion.cpp src\motion\Orientation.cpp src\motion\spatial\Spatial.cpp -o architecture-tests.exe
 .\architecture-tests.exe
 ```
 
-Add `-DARDUINO` to the compile command to also exercise the startup battery
-display using the native test's simulated clock.
+The checks cover the startup battery display using explicit simulated times.
 
 Firmware builds for all three boards are listed above. Device behavior, LED
 wiring, audio playback and BLE should also be verified on the respective

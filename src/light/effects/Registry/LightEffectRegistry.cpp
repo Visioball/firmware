@@ -19,4 +19,5 @@ void LightEffectRegistry::updateStatus(bool charging, uint32_t now) {
   chargingFlow_.setFrameTime(now);
   chargingFlow_.setCharging(charging);
   lavaGlow_.setFrameTime(now);
+  startupBattery_.setFrameTime(now);
 }

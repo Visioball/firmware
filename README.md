@@ -72,6 +72,11 @@ LavaGlow uses its own colors, and not every effect uses the selected color.
 The server listens only on localhost. To change its port, set
 `LED_PREVIEW_PORT` before starting it and open the corresponding URL.
 
+The startup battery indication lights all LEDs for five seconds: red at
+0–10%, orange at 11–25%, yellow at 26–50%, lime at 51–75%, and green at
+76–100%. Red flashes twice per second; the other colors pulse smoothly once per second.
+The ball can start Bluetooth and sound while the indication is running.
+
 With the preview running, check its geometry, rotation and effects using
 `node --test tools\led-preview\preview.test.js`. If using another port, set
 `LED_PREVIEW_URL` to that preview's URL before running the test.

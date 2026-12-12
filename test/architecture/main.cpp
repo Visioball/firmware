@@ -3,10 +3,6 @@
 #include <cmath>
 #include <limits>
 
-#ifdef ARDUINO
-#include "Arduino.h"
-#endif
-
 #include "Adafruit_NeoPixel.h"
 #include "Ball.h"
 #include "light/Light.h"
@@ -16,7 +12,7 @@
 #include "light/effects/LavaGlow.h"
 #include "light/effects/HorizontalSplit.h"
 #include "light/effects/Solid.h"
-#include "light/effects/ChargingFlow.h"
+#include "light/effects/StartupBatteryEffect.h"
 #include "sound/StatusSounds.h"
 #include "sound/soundfont/SoundFontMotion.h"
 #include "energy/Energy.h"
@@ -45,19 +41,6 @@ public:
   int clearCount = 0;
   int showCount = 0;
 };
-
-#ifdef ARDUINO
-class BatteryDisplayOutput : public FakeLightOutput {
-public:
-  void show() override {
-    if (pixels[0].red > peakRed) peakRed = pixels[0].red;
-    if (pixels[0].green > peakGreen) peakGreen = pixels[0].green;
-    FakeLightOutput::show();
-  }
-  uint8_t peakRed = 0;
-  uint8_t peakGreen = 0;
-};
-#endif
 
 class FakeSound : public ISound {
 public:
@@ -432,7 +415,7 @@ void testLightStatusLifecycle() {
   for (const Color &pixel : output.pixels) {
     assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
   }
-  assert(!light.settings().enabled && light.settings().intensity == 77);
+  assert(!light.getSettings().enabled && light.getSettings().intensity == 77);
 
   settings.enabled = true;
   assert(light.setSettings(settings));
@@ -476,7 +459,7 @@ void testLightStatusLifecycle() {
   assert(light.update());
   assert(output.pixels[2].green - beforeWrap <= 1);
 
-  settings = light.settings();
+  settings = light.getSettings();
   settings.effect = LightEffectType::Solid;
   settings.red = 91;
   settings.green = 19;
@@ -489,15 +472,15 @@ void testLightStatusLifecycle() {
   assert(light.update());
   assert(output.pixels[0].red == 91 && output.pixels[0].green == 19 &&
          output.pixels[0].blue == 7);
-  assert(light.settings().effect == LightEffectType::Solid);
+  assert(light.getSettings().effect == LightEffectType::Solid);
 
   settings.effect = static_cast<LightEffectType>(255);
   assert(!light.setSettings(settings));
-  assert(light.settings().effect == LightEffectType::Solid);
+  assert(light.getSettings().effect == LightEffectType::Solid);
   assert(light.update() && output.pixels[0].red == 91);
   settings.effect = static_cast<LightEffectType>(3);
   assert(!light.setSettings(settings));
-  assert(light.settings().effect == LightEffectType::Solid);
+  assert(light.getSettings().effect == LightEffectType::Solid);
   assert(light.update() && output.pixels[0].red == 91);
   settings.effect = LightEffectType::LavaGlow;
   assert(light.setSettings(settings));
@@ -507,48 +490,123 @@ void testLightStatusLifecycle() {
 }
 
 void testStartupBatteryIndicator() {
-  constexpr size_t CHARGING_LEDS[] = {0, 1, 2, 6, 7, 8, 18, 19, 20, 21, 22, 23};
-  for (size_t id = 0; id < 72; ++id) {
-    bool chargingLed = false;
-    for (size_t expected : CHARGING_LEDS) chargingLed |= id == expected;
-    const Color full = ChargingFlow::startupBatteryColor(id, 100, 250);
-    assert(full.red == 0 && full.green == (chargingLed ? 255 : 0));
-    assert(full.blue == 0 && full.white == 0);
-    const Color empty = ChargingFlow::startupBatteryColor(id, 0, 250);
-    assert(empty.red == (chargingLed ? 255 : 0) && empty.green == 0);
-  }
-  const Color half = ChargingFlow::startupBatteryColor(0, 50, 250);
-  assert(half.red == 255 && half.green == 255);
-  assert(ChargingFlow::startupBatteryColor(0, 25, 250).green == 128);
-  assert(ChargingFlow::startupBatteryColor(0, 75, 250).red == 128);
-  uint8_t previous = 0;
-  for (uint32_t elapsed = 0; elapsed <= 250; elapsed += 10) {
-    const Color color = ChargingFlow::startupBatteryColor(0, 100, elapsed);
-    assert(color.green >= previous && color.green - previous <= 17);
-    assert(color.green == ChargingFlow::startupBatteryColor(0, 100, 500 - elapsed).green);
-    previous = color.green;
-  }
-  assert(ChargingFlow::startupBatteryColor(0, 100, 0).green == 0);
-  assert(ChargingFlow::startupBatteryColor(0, 100, 500).green == 0);
-
-#ifdef ARDUINO
   FakeMotion motion;
   Orientation orientation;
   Spatial spatial(orientation);
-  BatteryDisplayOutput output;
+  const auto batteryColor = [](uint8_t percent, uint32_t elapsed) {
+    StartupBatteryEffect startup;
+    assert(startup.start(percent, 0));
+    startup.setFrameTime(elapsed);
+    return startup.currentColor();
+  };
+  struct BatteryCase { uint8_t percent; Color color; };
+  const BatteryCase cases[] = {
+      {0, {255, 0, 0, 0}}, {10, {255, 0, 0, 0}},
+      {11, {255, 96, 0, 0}}, {25, {255, 96, 0, 0}},
+      {26, {255, 255, 0, 0}}, {50, {255, 255, 0, 0}},
+      {51, {128, 255, 0, 0}}, {75, {128, 255, 0, 0}},
+      {76, {0, 255, 0, 0}}, {100, {0, 255, 0, 0}},
+  };
+  for (const BatteryCase &battery : cases) {
+    const bool critical = battery.percent <= 10;
+    const Color color = batteryColor(battery.percent, critical ? 0 : 500);
+    assert(color.red == battery.color.red && color.green == battery.color.green);
+    assert(color.blue == 0 && color.white == 0);
+    if (critical) {
+      const Color beforeOff = batteryColor(battery.percent, 249);
+      assert(beforeOff.red == 255);
+      const Color off = batteryColor(battery.percent, 250);
+      assert(off.red == 0 && off.green == 0 && off.blue == 0 && off.white == 0);
+      assert(batteryColor(battery.percent, 500).red == 255);
+    } else {
+      const Color start = batteryColor(battery.percent, 0);
+      assert(start.red == 0 && start.green == 0);
+      const Color rising = batteryColor(battery.percent, 250);
+      const Color falling = batteryColor(battery.percent, 750);
+      assert(rising.red == (battery.color.red + 1) / 2);
+      assert(rising.green == (battery.color.green + 1) / 2);
+      assert(rising.red == falling.red && rising.green == falling.green);
+      const Color next = batteryColor(battery.percent, 1000);
+      assert(next.red == 0 && next.green == 0);
+    }
+    const Color end = batteryColor(battery.percent, 5000);
+    assert(end.red == 0 && end.green == 0 && end.blue == 0 && end.white == 0);
+    int flashes = 0;
+    bool previouslyOn = false;
+    Color previous{};
+    for (uint32_t elapsed = 0; elapsed < 5000; elapsed += 10) {
+      const Color frame = batteryColor(battery.percent, elapsed);
+      if (!critical) {
+        assert(std::abs(static_cast<int>(frame.red) - previous.red) <= 8);
+        assert(std::abs(static_cast<int>(frame.green) - previous.green) <= 8);
+      }
+      const bool on = frame.red != 0 || frame.green != 0 || frame.blue != 0 || frame.white != 0;
+      if (on && !previouslyOn) ++flashes;
+      previouslyOn = on;
+      previous = frame;
+    }
+    assert(flashes == (critical ? 10 : 5));
+  }
+
+  class CountingSound : public ISound {
+  public:
+    bool update() override { ++updates; return true; }
+    int updates = 0;
+  } sound;
+  FakeLightOutput output;
   std::array<Vector3, 72> positions{};
   Light light(output, spatial, motion, positions.data(), positions.size());
-  testTimeMs = 0;
-  assert(light.showStartupBatteryLevel(50));
-  assert(testTimeMs == ChargingFlow::STARTUP_BATTERY_DURATION_MS);
-  assert(output.showCount == 51 && output.brightness == light.settings().intensity);
-  assert(output.peakRed == 255 && output.peakGreen == 255);
-  for (const Color &pixel : output.pixels) {
-    assert(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
-  }
-  Light tooMany(output, spatial, motion, positions.data(), 73);
-  assert(!tooMany.showStartupBatteryLevel(50));
-#endif
+  assert(!light.startStartupBatteryEffect(50, 100));
+  assert(light.begin(false));
+  LightSettings settings = light.getSettings();
+  settings.enabled = false;
+  settings.effect = LightEffectType::Solid;
+  settings.red = 7; settings.green = 19; settings.blue = 91;
+  assert(light.setSettings(settings));
+  assert(!light.needsOutputPower());
+  assert(!light.startStartupBatteryEffect(101, 100));
+  assert(light.startStartupBatteryEffect(50, 100));
+  assert(light.needsOutputPower());
+  Ball ball(motion, light, sound);
+  light.updateStatus(true, 100);
+  assert(ball.update() && output.pixels[71].red == 0 && output.pixels[71].green == 0);
+  light.updateStatus(true, 600);
+  assert(ball.update() && output.pixels[71].red == 255 && output.pixels[71].green == 255);
+  assert(motion.updateCount == 2 && sound.updates == 2);
+  settings.enabled = true;
+  assert(light.setSettings(settings));
+  light.applyConnectionState(true);
+  light.updateStatus(false, 5099);
+  assert(light.isStartupEffectActive() && light.update());
+  light.updateStatus(false, 5100);
+  assert(!light.isStartupEffectActive() && light.update());
+  assert(output.pixels[0].red == 7 && output.pixels[0].green == 19 && output.pixels[0].blue == 91);
+  assert(light.startStartupBatteryEffect(10, UINT32_MAX - 1000));
+  light.updateStatus(false, 3998);
+  assert(light.isStartupEffectActive());
+  light.updateStatus(false, 3999);
+  assert(!light.isStartupEffectActive());
+
+  assert(light.startStartupBatteryEffect(25, 100));
+  light.updateStatus(true, 350);
+  assert(light.update() && output.pixels[0].red == 128 && output.pixels[0].green == 48);
+  FakeLightOutput previewOutput;
+  Light previewLight(previewOutput, spatial, motion, positions.data(), positions.size());
+  assert(previewLight.begin(false));
+  assert(previewLight.startStartupBatteryEffect(100, 0));
+  previewLight.updateStatus(false, 500);
+  assert(previewLight.update());
+  assert(previewOutput.pixels[0].red == 0 && previewOutput.pixels[0].green == 255);
+  assert(light.isStartupEffectActive() && light.update());
+  assert(output.pixels[0].red == 128 && output.pixels[0].green == 48);
+  assert(!light.startStartupBatteryEffect(101, 351));
+  assert(light.isStartupEffectActive() && light.update() && output.pixels[0].green == 48);
+  assert(light.startStartupBatteryEffect(100, 400));
+  light.updateStatus(true, 900);
+  assert(light.update() && output.pixels[0].red == 0 && output.pixels[0].green == 255);
+  light.updateStatus(true, 5400);
+  assert(!light.isStartupEffectActive() && light.needsOutputPower() && light.update());
+  assert(output.pixels[1].green > 0 && output.pixels[71].green == 0);
 }
 
 void testStatusSoundEvents() {
