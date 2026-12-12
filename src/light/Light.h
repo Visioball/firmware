@@ -32,6 +32,8 @@ class Light : public ILight {
   bool connectionAllowsLight_ = true;
   bool charging_ = false;
 
+  bool renderStartupBatteryFrame(const StartupBatteryEffect &effect);
+
   public:
   Light(ILightOutput &output, const Spatial &spatial, const IMotion &motion,
         const Vector3 *positions, size_t count);
@@ -45,7 +47,8 @@ class Light : public ILight {
   void applyConnectionState(bool connectionAllowsLight);
   void updateStatus(bool charging, uint32_t now);
   void clear();
-#ifdef ARDUINO
-  bool showStartupBatteryLevel(uint8_t percent);
-#endif
+
+  bool startStartupBatteryEffect(uint8_t percent, uint32_t now);
+  bool isStartupEffectActive() const { return effects_.getStartupBatteryEffect().isActive(); }
+  bool needsOutputPower() const;
 };

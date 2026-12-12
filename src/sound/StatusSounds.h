@@ -44,15 +44,15 @@ public:
                                                 : StatusSound::BluetoothDisconnected);
         }
         if (batteryAvailable) {
-            if (batteryPercent <= Config::Energy::LOW_BATTERY_PERCENT) lowBattery_ = true;
-            else if (batteryPercent > Config::Energy::LOW_BATTERY_RECOVERY_PERCENT) lowBattery_ = false;
+            if (batteryPercent <= Config::Energy::EMPTY_BATTERY_PERCENT) emptyBattery_ = true;
+            else if (batteryPercent > Config::Energy::EMPTY_BATTERY_RECOVERY_PERCENT) emptyBattery_ = false;
         }
-        warningEnabled_ = lowBattery_ && batteryAvailable && !chargerConnected &&
+        warningEnabled_ = emptyBattery_ && batteryAvailable && !chargerConnected &&
                           !stableChargerConnected_;
         if (!warningEnabled_) {
             warningSent_ = false;
         } else if (!warningSent_ ||
-                   static_cast<uint32_t>(now - lastWarningAt_) >= Config::Energy::LOW_BATTERY_WARNING_MS) {
+                   static_cast<uint32_t>(now - lastWarningAt_) >= Config::Energy::EMPTY_BATTERY_WARNING_MS) {
             events |= statusSoundFlag(StatusSound::LowBattery);
             warningSent_ = true;
             lastWarningAt_ = now;
@@ -67,7 +67,7 @@ private:
     bool stableChargerConnected_ = false;
     bool candidateChargerConnected_ = false;
     bool connected_ = false;
-    bool lowBattery_ = false;
+    bool emptyBattery_ = false;
     bool warningEnabled_ = false;
     bool warningSent_ = false;
     uint32_t chargerChangedAt_ = 0;

@@ -22,12 +22,14 @@ classDiagram
     class Light {
         +begin(connectionAllowsLight) bool
         +update() bool
-        +settings() LightSettings
+        +getSettings() LightSettings
         +setSettings(settings) bool
         +applyConnectionState(connectionAllowsLight) void
         +updateStatus(charging, now) void
         +clear() void
-        +showStartupBatteryLevel(percent) bool
+        +startStartupBatteryEffect(percent, now) bool
+        +isStartupEffectActive() bool
+        +needsOutputPower() bool
     }
     class LightSettings {
         +bool enabled
@@ -46,6 +48,7 @@ classDiagram
     class LightEffectRegistry {
         +configure(settings) ILightEffect*
         +chargingEffect() ILightEffect&
+        +getStartupBatteryEffect() StartupBatteryEffect&
         +updateStatus(charging, now) void
     }
     class ILightEffect {
@@ -69,8 +72,13 @@ classDiagram
         +setFrameTime(time) void
         +setCharging(charging) void
         +setNfcIndicator(enabled) void
-        +startupBatteryColor(ledId, percent, elapsed) Color
         +update(led, spatial, motion) bool
+    }
+    class StartupBatteryEffect {
+        +start(percent, now) bool
+        +setFrameTime(now) void
+        +isActive() bool
+        +currentColor() Color
     }
     class LED {
         +size_t id
@@ -143,6 +151,7 @@ classDiagram
     LightEffectRegistry *-- Solid
     LightEffectRegistry *-- LavaGlow
     LightEffectRegistry *-- ChargingFlow
+    LightEffectRegistry *-- StartupBatteryEffect
     LightEffectRegistry ..> LightSettings : configures from
     ILightEffect ..> LED : updates
     ILightEffect ..> Spatial
@@ -159,7 +168,9 @@ classDiagram
 spatial data and positions supplied by the application. The selected effect
 is a non-owning pointer to an effect in the registry. The 72 LEDs are the
 maximum capacity, not necessarily the number in use. The startup battery
-method is available only in Arduino builds.
+display runs non-blockingly through the normal light update loop.
+The registry owns `StartupBatteryEffect`, which tracks its own timing and
+renders independently of `ChargingFlow`; it is not a selectable effect.
 
 In the BMI270 builds, `main` currently updates motion, sound and light
 directly to measure the audio chain; the other build uses `Ball::update()`.

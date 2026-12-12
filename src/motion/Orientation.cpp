@@ -6,7 +6,7 @@
 namespace {
 
 constexpr float DEGREES_TO_RADIANS = 0.01745329252f;
-constexpr float ACCEL_CORRECTION = 2.0f;
+constexpr float ACCEL_CORRECTION = 2.0f;  //
 constexpr uint32_t MAX_SAMPLE_GAP_MS = 250;
 
 } // namespace

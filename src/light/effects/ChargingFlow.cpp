@@ -7,7 +7,6 @@
 namespace {
 constexpr uint32_t CHARGE_CYCLE_MS = 1500;
 constexpr uint32_t BLE_CYCLE_MS = 2000;
-constexpr float TWO_PI = 6.28318530718f;
 constexpr float GLOW_RADIUS = 1.35f;
 constexpr uint8_t CHARGE_PATHS[][3] = {
     {2, 1, 0},
@@ -38,23 +37,6 @@ uint8_t flowBrightness(size_t ledId, float position, const uint8_t (&paths)[N][3
   }
   return 0;
 }
-}
-
-Color ChargingFlow::startupBatteryColor(size_t ledId, uint8_t percent, uint32_t elapsedMs) {
-  if (elapsedMs >= STARTUP_BATTERY_DURATION_MS) return {};
-  for (const auto &path : CHARGE_PATHS) {
-    for (uint8_t pathLed : path) {
-      if (ledId != pathLed) continue;
-      const float phase = static_cast<float>(elapsedMs) / STARTUP_BATTERY_DURATION_MS;
-      const float wave = sinf(TWO_PI * 0.5f * phase);
-      const float brightness = wave * wave;
-      const float red = percent <= 50 ? 255.0f : (100 - percent) * 255.0f / 50.0f;
-      const float green = percent >= 50 ? 255.0f : percent * 255.0f / 50.0f;
-      return {static_cast<uint8_t>(red * brightness + 0.5f),
-              static_cast<uint8_t>(green * brightness + 0.5f), 0, 0};
-    }
-  }
-  return {};
 }
 
 void ChargingFlow::setFrameTime(uint32_t timeMs) {
