@@ -128,7 +128,7 @@ namespace
     if (ball.update())
       return true;
 #endif
-    if (light.isStartupBatteryActive())
+    if (light.isStartupEffectActive())
     {
       if (!light.update())
       {
