@@ -88,7 +88,12 @@ All three boards use the same model in `src/` and the same `src/main.cpp`:
 ### Local DevKit OTA
 
 The DevKit starts the `VISIOBALL_OTA` Wi-Fi access point while GPIO 8 detects
-charger input. Connect the PC to that network, then upload firmware with
+charger input or the app has sent the BLE command `SLEEP`. The existing app's
+sleep switch is used for OTA, not deep sleep: `SLEEP` enables the app request
+and `WAKE` disables it. No app update is required. `WAKE` stops the access point
+immediately only when charger input and its disconnect grace period are absent.
+The app request resets to off after reboot and survives BLE disconnection.
+Connect the PC to that network, then upload firmware with
 `pio run -e esp32-s3-devkitc1-n32r16-ota -t upload`. Upload the LittleFS image
 with `pio run -e esp32-s3-devkitc1-n32r16-ota -t uploadfsota`. The access point
 uses `192.168.4.1` and remains available for 60 seconds after charger input
@@ -99,7 +104,8 @@ partition table provides two OTA firmware slots; startup verification enables
 rollback if a new firmware image fails to boot. Filesystem images are written
 in place and do not have rollback, so do not disconnect power during a
 filesystem upload. The temporary access point has no Wi-Fi password and is
-only enabled while charger input is detected.
+enabled by charger input or the explicit app request. BLE requests are queued
+and applied in the system task, not during an ongoing ArduinoOTA transfer.
 
 The MPU9250 DevKit uses the 18-position test mapping; the XIAO and BMI270
 DevKit v1.1 use the 72-position Fusion mapping below. All builds continuously
@@ -252,7 +258,7 @@ The read-only audio catalog characteristic
 512 bytes. Clients must read the complete value (GATT long read if needed):
 
 ```json
-{"version":1,"modes":[{"index":0,"name":"Musicbox","type":"sf2"},{"index":1,"name":"Piano","type":"sf2"},{"index":2,"name":"Xylophone","type":"sf2"},{"index":3,"name":"Fireball","type":"wav"},{"index":4,"name":"Hedwigs Theme","type":"wav"},{"index":5,"name":"Synth","type":"synth"}]}
+{"version":1,"modes":[{"index":0,"name":"Musicbox","type":"sf2"},{"index":1,"name":"Piano","type":"sf2"},{"index":2,"name":"Xylophone","type":"sf2"},{"index":3,"name":"Fireball","type":"wav"},{"index":4,"name":"Synth","type":"synth"}]}
 ```
 
 The catalog is scanned from LittleFS at startup: SF2 files alphabetically,
@@ -316,8 +322,8 @@ zero volume mutes without pausing playback. On the DevKit, battery percentage
 is estimated from the single-cell battery voltage on GPIO 9 (D9) using the
 47 kΩ/100 kΩ divider. The estimate uses a typical Li-ion voltage curve and is
 approximate, especially under load. GPIO 8 reports whether HW-373 VIN is
-present through its 470 kΩ/470 kΩ divider and continues to control OTA access
-point availability; it does not determine the BLE charging status. Charging is
+present through its 470 kΩ/470 kΩ divider and continues to enable the OTA access
+point independently of the app request; it does not determine the BLE charging status. Charging is
 inferred from battery voltage: samples are taken once per minute, and charging
 is confirmed after two consecutive intervals rising at least 15 mV/min. A
 voltage of at least 4.18 V that remains below that rise rate for two intervals
@@ -505,6 +511,14 @@ g++ -std=c++17 -Itest\architecture -Isrc test\architecture\main.cpp src\Ball.cpp
 
 Add `-DARDUINO` to the compile command to also exercise the startup battery
 display using the native test's simulated clock.
+
+The OTA checks cover app enable/disable, charger activation and disconnect
+grace, combined requests, and retry after access point startup failure:
+
+```powershell
+g++ -std=c++17 -DARDUINO -DVISIOBALL_ESP32_S3_DEVKITC1_V11 -Itest\ota_access_point -Isrc test\ota_access_point\main.cpp src\connections\OtaAccessPoint.cpp -o ota-tests.exe
+.\ota-tests.exe
+```
 
 Firmware builds for all three boards are listed above. Device behavior, LED
 wiring, audio playback and BLE should also be verified on the respective

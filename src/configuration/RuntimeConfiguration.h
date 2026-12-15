@@ -7,6 +7,8 @@ struct ConfigurationUpdate {
     float volume = 0.0f;
     bool hasAudioMode = false;
     int audioModeIndex = -1;
+    bool hasOtaEnabled = false;
+    bool otaEnabled = false;
     bool hasLightStatus = false;
     bool hasLightIntensity = false;
     bool hasLightColor = false;

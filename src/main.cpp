@@ -164,7 +164,7 @@ void updateConnectionsAndStatus() {
   const bool audioActive = sound.getMasterVolume() > 0.0f &&
                            (audioEnabled || sound.statusSoundActive());
   energy.updateLoadPower(
-      light.isEnabled() && light.settings().intensity > 0,
+      light.getSettings().enabled && light.getSettings().intensity > 0,
       audioActive);
 #endif
   publishDeviceStatus(status);

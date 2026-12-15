@@ -46,11 +46,11 @@ ConfigurationParseResult ConfigurationParser::parse(const char* json, size_t len
         }
         if (!light["status"].isUnbound()) {
             if (!light["status"].is<bool>()) return ConfigurationParseResult::Invalid;
-            candidate.light.enabled = light["status"].as<bool>();
+            candidate.lightSettings.enabled = light["status"].as<bool>();
             candidate.hasLightStatus = true;
         }
         if (!light["intensity"].isUnbound()) {
-            if (!readByte(light["intensity"], candidate.light.intensity)) {
+            if (!readByte(light["intensity"], candidate.lightSettings.intensity)) {
                 return ConfigurationParseResult::Invalid;
             }
             candidate.hasLightIntensity = true;
@@ -58,9 +58,9 @@ ConfigurationParseResult ConfigurationParser::parse(const char* json, size_t len
         if (!light["color"].isUnbound()) {
             const JsonVariantConst color = light["color"];
             if (!color.is<JsonObjectConst>() ||
-                !readByte(color["r"], candidate.light.red) ||
-                !readByte(color["g"], candidate.light.green) ||
-                !readByte(color["b"], candidate.light.blue)) {
+                !readByte(color["r"], candidate.lightSettings.red) ||
+                !readByte(color["g"], candidate.lightSettings.green) ||
+                !readByte(color["b"], candidate.lightSettings.blue)) {
                 return ConfigurationParseResult::Invalid;
             }
             candidate.hasLightColor = true;

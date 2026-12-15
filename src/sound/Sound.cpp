@@ -31,7 +31,7 @@ bool Sound::begin() {
     LOG_PRINTF("[SYSTEM] LittleFS mounted: %u KB used / %u KB total\n",
                static_cast<unsigned int>(LittleFS.usedBytes() / 1024),
                static_cast<unsigned int>(LittleFS.totalBytes() / 1024));
-    constexpr char TRACK[] = "/Hedwigs Theme.wav";
+    constexpr char TRACK[] = "/Fireball.wav";
     if (!LittleFS.exists(TRACK)) {
         LOG_PRINTF("[SYSTEM] WARNING: %s not found! Run 'pio run -t uploadfs'\n", TRACK);
     }

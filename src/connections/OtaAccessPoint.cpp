@@ -14,6 +14,7 @@ constexpr uint8_t REQUIRED_STABLE_SAMPLES = 3;
 constexpr uint32_t SAMPLE_INTERVAL_MS = 100;
 
 bool accessPointActive = false;
+bool appRequested = false;
 bool stableChargerPresent = false;
 bool lastChargerSample = false;
 uint8_t stableSampleCount = 0;
@@ -57,7 +58,7 @@ void stopAccessPoint() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
   accessPointActive = false;
-  LOG_PRINTLN("[OTA] Charger disconnected; access point stopped");
+  LOG_PRINTLN("[OTA] Access point stopped");
 }
 }
 
@@ -69,10 +70,20 @@ void begin() {
   stableSampleCount = 1;
   lastChargerSampleAt = millis();
   disconnectGraceActive = false;
+  appRequested = false;
+}
+
+void setEnabled(bool enabled) {
+  if (appRequested == enabled) return;
+  appRequested = enabled;
+  if (enabled) lastStartAttemptAt = millis() - Config::Ota::RETRY_INTERVAL_MS;
+  LOG_PRINTF("[OTA] App request %s; charger detection remains active\n",
+             enabled ? "enabled (SLEEP)" : "disabled (WAKE)");
 }
 
 void update() {
   const uint32_t now = millis();
+  const bool chargerWasPresent = stableChargerPresent;
   if (static_cast<uint32_t>(now - lastChargerSampleAt) >= SAMPLE_INTERVAL_MS) {
     lastChargerSampleAt = now;
     const bool sample = digitalRead(Config::Pins::CHARGING_DETECT) == HIGH;
@@ -90,21 +101,23 @@ void update() {
 
   if (stableChargerPresent) {
     disconnectGraceActive = false;
-    if (!accessPointActive &&
-        static_cast<uint32_t>(now - lastStartAttemptAt) >= Config::Ota::RETRY_INTERVAL_MS) {
-      lastStartAttemptAt = now;
-      startAccessPoint();
-    }
-  } else if (accessPointActive) {
-    if (!disconnectGraceActive) {
-      chargerDisconnectAt = now;
-      disconnectGraceActive = true;
-      LOG_PRINTLN("[OTA] Charger disconnected; keeping access point for 60 seconds");
-    } else if (static_cast<uint32_t>(now - chargerDisconnectAt) >=
-               Config::Ota::DISCONNECT_GRACE_MS) {
-      stopAccessPoint();
-      disconnectGraceActive = false;
-    }
+  } else if (chargerWasPresent && accessPointActive) {
+    chargerDisconnectAt = now;
+    disconnectGraceActive = true;
+    LOG_PRINTLN("[OTA] Charger disconnected; keeping access point for 60 seconds");
+  }
+  if (disconnectGraceActive &&
+      static_cast<uint32_t>(now - chargerDisconnectAt) >= Config::Ota::DISCONNECT_GRACE_MS) {
+    disconnectGraceActive = false;
+  }
+
+  const bool shouldBeActive = appRequested || stableChargerPresent || disconnectGraceActive;
+  if (shouldBeActive && !accessPointActive &&
+      static_cast<uint32_t>(now - lastStartAttemptAt) >= Config::Ota::RETRY_INTERVAL_MS) {
+    lastStartAttemptAt = now;
+    startAccessPoint();
+  } else if (!shouldBeActive && accessPointActive) {
+    stopAccessPoint();
   }
 
   if (accessPointActive) ArduinoOTA.handle();

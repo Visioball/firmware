@@ -3,6 +3,7 @@
 #include "../light/Light.h"
 #include "../sound/Sound.h"
 #include "../energy/Energy.h"
+#include "OtaAccessPoint.h"
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -105,6 +106,9 @@ bool BleController::begin(bool chargingAvailable, bool charging) {
 void BleController::applyConfiguration() {
     ConfigurationUpdate ConfigUpdate;
     while (receiveConfiguration(ConfigUpdate)) {
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+        if (ConfigUpdate.hasOtaEnabled) OtaAccessPoint::setEnabled(ConfigUpdate.otaEnabled);
+#endif
         if (ConfigUpdate.hasAudioMode && !sound_.selectEffectIndex(ConfigUpdate.audioModeIndex)) {
             LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", ConfigUpdate.audioModeIndex);
         }
@@ -258,6 +262,15 @@ class CharCallbacks : public BLECharacteristicCallbacks {
             }
             update.hasVolume = true;
             queueConfiguration(update);
+        } else if (value == "SLEEP" || value == "WAKE") {
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+            ConfigurationUpdate update;
+            update.hasOtaEnabled = true;
+            update.otaEnabled = value == "SLEEP";
+            queueConfiguration(update);
+#else
+            LOG_PRINTLN("[CMD] App-controlled OTA is unavailable on this board");
+#endif
         } else if (value == "DISCONNECT") {
             const uint32_t now = millis();
             portENTER_CRITICAL(&linkMux);
