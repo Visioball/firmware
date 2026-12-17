@@ -196,6 +196,7 @@ namespace
     publishDeviceStatus(status);
 #ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
     OtaAccessPoint::update();
+    publishOtaStatus(OtaAccessPoint::active());
 #endif
   }
 

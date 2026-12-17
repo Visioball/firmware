@@ -88,18 +88,24 @@ All three boards use the same model in `src/` and the same `src/main.cpp`:
 ### Local DevKit OTA
 
 The DevKit starts the `VISIOBALL_OTA` Wi-Fi access point while GPIO 8 detects
-charger input. Connect the PC to that network, then upload firmware with
+charger input. The app can also enable or disable it over BLE, including on
+battery, via `{"configuration":{"ota":{"enabled":true}}}` or `false`. The
+manual choice lasts until reboot; at reboot automatic charger control resumes.
+The read-only OTA status characteristic
+`a1b2c3d4-1111-2222-3333-abcdefabcdf2` contains one byte: `0` off, `1` active.
+The app checks that status rather than treating a BLE write as confirmation.
+Connect the PC to that network, then upload firmware with
 `pio run -e esp32-s3-devkitc1-n32r16-ota -t upload`. Upload the LittleFS image
 with `pio run -e esp32-s3-devkitc1-n32r16-ota -t uploadfsota`. The access point
-uses `192.168.4.1` and remains available for 60 seconds after charger input
-is removed.
+uses `192.168.4.1`. In automatic mode it remains available for 60 seconds after
+charger input is removed; manual mode remains active until turned off or reboot.
 
 The first install of the new partition table must be done over USB. The
 partition table provides two OTA firmware slots; startup verification enables
 rollback if a new firmware image fails to boot. Filesystem images are written
 in place and do not have rollback, so do not disconnect power during a
 filesystem upload. The temporary access point has no Wi-Fi password and is
-only enabled while charger input is detected.
+also available on battery when enabled manually. Use only in a trusted location.
 
 The MPU9250 DevKit uses the 18-position test mapping; the XIAO and BMI270
 DevKit v1.1 use the 72-position Fusion mapping below. All builds continuously
@@ -247,19 +253,29 @@ value changes. Version 2 contains six bytes, so it fits the minimum BLE MTU:
 | 4 | Battery percentage, 0–100, valid only if bit 2 is set |
 | 5 | Active audio catalog index; `255` means no loaded/active selection |
 
+Light settings use the same JSON configuration envelope as audio. For example,
+`{"configuration":{"light":{"effect":1,"color":{"r":255,"g":0,"b":0}}}}`
+selects Solid and sets red. Effect values are `0` HorizontalSplit, `1` Solid,
+and `2` LavaGlow; other values are rejected. Effect, color, status, and intensity
+can also be sent independently. HorizontalSplit uses the selected color for
+the upper half, Solid uses it throughout, and LavaGlow uses its own colors.
+Charging and the startup indication temporarily override the selected effect.
+The status characteristic does not report effect or color; a successful BLE
+write does not confirm that an older firmware applied them.
+
 The read-only audio catalog characteristic
 `a1b2c3d4-1111-2222-3333-abcdefabcdf1` contains an ASCII JSON document, at most
 512 bytes. Clients must read the complete value (GATT long read if needed):
 
 ```json
-{"version":1,"modes":[{"index":0,"name":"Musicbox","type":"sf2"},{"index":1,"name":"Piano","type":"sf2"},{"index":2,"name":"Xylophone","type":"sf2"},{"index":3,"name":"Fireball","type":"wav"},{"index":4,"name":"Hedwigs Theme","type":"wav"},{"index":5,"name":"Synth","type":"synth"}]}
+{"version":1,"modes":[{"index":0,"name":"Musicbox","type":"sf2"},{"index":1,"name":"Piano","type":"sf2"},{"index":2,"name":"Xylophone","type":"sf2"},{"index":3,"name":"Fireball","type":"wav"},{"index":4,"name":"Synth","type":"synth"}]}
 ```
 
 The catalog is scanned from LittleFS at startup: SF2 files alphabetically,
 then WAV files alphabetically, then Synth. Names omit the extension.
 Indices are session-local; reread the catalog after every connection rather
 than hardcoding them. The current N32R16 `data/` directory contains exactly
-these five files. Source originals remain in `assets/`.
+these four files. Source originals remain in `assets/`.
 
 Write `MODE:<index>` as text to the command characteristic, using an index
 from the catalog (0-24). The audio engine loads the selected file and updates

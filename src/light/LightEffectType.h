@@ -1,7 +1,7 @@
 #pragma once
 
 enum class LightEffectType { 
-    HorizontalSplit, 
-    Solid, 
-    LavaGlow
+    HorizontalSplit = 0,
+    Solid = 1,
+    LavaGlow = 2
 };

@@ -4,6 +4,7 @@
 namespace OtaAccessPoint {
 void begin();
 void update();
+void setEnabled(bool enabled);
 bool active();
 void confirmBoot();
 }

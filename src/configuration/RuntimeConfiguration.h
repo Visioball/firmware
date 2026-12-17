@@ -10,6 +10,9 @@ struct ConfigurationUpdate {
     bool hasLightStatus = false;
     bool hasLightIntensity = false;
     bool hasLightColor = false;
+    bool hasLightEffect = false;
+    bool hasOtaEnabled = false;
+    bool otaEnabled = false;
     LightSettings lightSettings;
 };
 

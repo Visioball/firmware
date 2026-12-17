@@ -147,9 +147,10 @@ directly to the ball; you do not need your own Wi-Fi network for the upload.
 
 1. Make sure the current firmware supports OTA. The required memory layout
    must be installed via **USB** the first time.
-2. Connect the **ball's charger** and keep it connected throughout the
-   update. The ball must detect the charger; a USB cable to the USB/UART
-   connector alone does not necessarily do this.
+2. Connect the **ball's charger** for reliable power. OTA starts automatically
+   when the ball detects it; a USB cable to the USB/UART connector alone does
+   not necessarily do this. Alternatively, use the app's OTA switch to enable
+   the network even on battery. Keep power connected throughout the update.
 3. Connect the computer to the Wi-Fi network **VISIOBALL_OTA**. This network
    has no password and usually has no internet access. Only use it in a
    trusted environment.
@@ -159,7 +160,8 @@ directly to the ball; you do not need your own Wi-Fi network for the upload.
    pio run -e esp32-s3-devkitc1-n32r16-ota -t upload
    ```
 
-5. Wait for **SUCCESS** and for the ball to restart. Reconnect the computer
+5. Wait for **SUCCESS** and for the ball to restart. If OTA was manually enabled
+   on battery, enable it again in the app after the restart. Reconnect the computer
    to `VISIOBALL_OTA` if needed. Only if the sound files in [data](data/) have
    changed, upload those too:
 
@@ -172,9 +174,10 @@ directly to the ball; you do not need your own Wi-Fi network for the upload.
 6. Let the ball restart. You can then reconnect the computer to its usual
    Wi-Fi network. Connect the app to the ball and check the sound and lights.
 
-The OTA network remains available for about 60 seconds after disconnecting
-the charger. For a reliable update, keep the charger connected until all
-uploads are complete.
+In automatic mode the OTA network remains available for about 60 seconds after
+disconnecting the charger. Manual control lasts until reboot; automatic charger
+control resumes after reboot. For a reliable update, keep the charger connected
+until all uploads are complete.
 
 ## Troubleshooting
 

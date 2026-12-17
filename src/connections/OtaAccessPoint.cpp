@@ -21,6 +21,8 @@ uint32_t lastChargerSampleAt = 0;
 uint32_t lastStartAttemptAt = 0;
 uint32_t chargerDisconnectAt = 0;
 bool disconnectGraceActive = false;
+enum class ControlMode { Automatic, Enabled, Disabled };
+ControlMode controlMode = ControlMode::Automatic;
 
 bool startAccessPoint() {
   WiFi.mode(WIFI_AP);
@@ -57,7 +59,7 @@ void stopAccessPoint() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
   accessPointActive = false;
-  LOG_PRINTLN("[OTA] Charger disconnected; access point stopped");
+  LOG_PRINTLN("[OTA] Access point stopped");
 }
 }
 
@@ -69,6 +71,15 @@ void begin() {
   stableSampleCount = 1;
   lastChargerSampleAt = millis();
   disconnectGraceActive = false;
+  controlMode = ControlMode::Automatic;
+}
+
+void setEnabled(bool enabled) {
+  controlMode = enabled ? ControlMode::Enabled : ControlMode::Disabled;
+  disconnectGraceActive = false;
+  if (enabled && !accessPointActive) {
+    lastStartAttemptAt = millis() - Config::Ota::RETRY_INTERVAL_MS;
+  }
 }
 
 void update() {
@@ -88,12 +99,16 @@ void update() {
     }
   }
 
-  if (stableChargerPresent) {
+  if (controlMode == ControlMode::Disabled) {
+    if (accessPointActive) stopAccessPoint();
+  } else if (controlMode == ControlMode::Enabled || stableChargerPresent) {
     disconnectGraceActive = false;
     if (!accessPointActive &&
         static_cast<uint32_t>(now - lastStartAttemptAt) >= Config::Ota::RETRY_INTERVAL_MS) {
       lastStartAttemptAt = now;
-      startAccessPoint();
+      if (!startAccessPoint() && controlMode == ControlMode::Enabled) {
+        controlMode = ControlMode::Disabled;
+      }
     }
   } else if (accessPointActive) {
     if (!disconnectGraceActive) {

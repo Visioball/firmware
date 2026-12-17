@@ -21,6 +21,9 @@ void beginBleMeasurement();
 BleMeasurement endBleMeasurement();
 bool receiveConfiguration(ConfigurationUpdate& update);
 void publishDeviceStatus(const CommunicationProtocol::DeviceStatus& status);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+void publishOtaStatus(bool active);
+#endif
 bool publishAudioCatalog(const CommunicationProtocol::AudioMode* modes, size_t count);
 
 void sendBattery(uint8_t percent);

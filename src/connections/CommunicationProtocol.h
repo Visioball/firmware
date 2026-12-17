@@ -9,6 +9,7 @@ constexpr char COMMAND_UUID[] = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
 constexpr char BATTERY_UUID[] = "a1b2c3d4-1111-2222-3333-abcdefabcdef";
 constexpr char STATUS_UUID[] = "a1b2c3d4-1111-2222-3333-abcdefabcdf0";
 constexpr char AUDIO_CATALOG_UUID[] = "a1b2c3d4-1111-2222-3333-abcdefabcdf1";
+constexpr char OTA_STATUS_UUID[] = "a1b2c3d4-1111-2222-3333-abcdefabcdf2";
 constexpr uint8_t VERSION = 2;
 constexpr uint8_t AUDIO_CATALOG_VERSION = 1;
 constexpr size_t MAX_AUDIO_MODES = 25;

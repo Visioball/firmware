@@ -25,6 +25,14 @@ ConfigurationParseResult ConfigurationParser::parse(const char* json, size_t len
 
     ConfigurationUpdate candidate;
     const JsonObjectConst configuration = document["configuration"];
+    const JsonVariantConst ota = configuration["ota"];
+    if (!ota.isUnbound()) {
+        if (!ota.is<JsonObjectConst>() || !ota["enabled"].is<bool>()) {
+            return ConfigurationParseResult::Invalid;
+        }
+        candidate.hasOtaEnabled = true;
+        candidate.otaEnabled = ota["enabled"].as<bool>();
+    }
     const JsonVariantConst audio = configuration["audio"];
     if (!audio.isUnbound()) {
         if (!audio.is<JsonObjectConst>()) return ConfigurationParseResult::Invalid;
@@ -44,13 +52,23 @@ ConfigurationParseResult ConfigurationParser::parse(const char* json, size_t len
         if (!light["type"].isUnbound() && light["type"] != "static") {
             return ConfigurationParseResult::Invalid;
         }
+        if (!light["effect"].isUnbound()) {
+            if (!light["effect"].is<int>()) return ConfigurationParseResult::Invalid;
+            switch (light["effect"].as<int>()) {
+            case 0: candidate.lightSettings.effect = LightEffectType::HorizontalSplit; break;
+            case 1: candidate.lightSettings.effect = LightEffectType::Solid; break;
+            case 2: candidate.lightSettings.effect = LightEffectType::LavaGlow; break;
+            default: return ConfigurationParseResult::Invalid;
+            }
+            candidate.hasLightEffect = true;
+        }
         if (!light["status"].isUnbound()) {
             if (!light["status"].is<bool>()) return ConfigurationParseResult::Invalid;
-            candidate.light.enabled = light["status"].as<bool>();
+            candidate.lightSettings.enabled = light["status"].as<bool>();
             candidate.hasLightStatus = true;
         }
         if (!light["intensity"].isUnbound()) {
-            if (!readByte(light["intensity"], candidate.light.intensity)) {
+            if (!readByte(light["intensity"], candidate.lightSettings.intensity)) {
                 return ConfigurationParseResult::Invalid;
             }
             candidate.hasLightIntensity = true;
@@ -58,9 +76,9 @@ ConfigurationParseResult ConfigurationParser::parse(const char* json, size_t len
         if (!light["color"].isUnbound()) {
             const JsonVariantConst color = light["color"];
             if (!color.is<JsonObjectConst>() ||
-                !readByte(color["r"], candidate.light.red) ||
-                !readByte(color["g"], candidate.light.green) ||
-                !readByte(color["b"], candidate.light.blue)) {
+                !readByte(color["r"], candidate.lightSettings.red) ||
+                !readByte(color["g"], candidate.lightSettings.green) ||
+                !readByte(color["b"], candidate.lightSettings.blue)) {
                 return ConfigurationParseResult::Invalid;
             }
             candidate.hasLightColor = true;
@@ -68,7 +86,8 @@ ConfigurationParseResult ConfigurationParser::parse(const char* json, size_t len
     }
 
     if (!candidate.hasVolume && !candidate.hasLightStatus &&
-        !candidate.hasLightIntensity && !candidate.hasLightColor) {
+        !candidate.hasLightIntensity && !candidate.hasLightColor && !candidate.hasLightEffect &&
+        !candidate.hasOtaEnabled) {
         return ConfigurationParseResult::Invalid;
     }
     update = candidate;

@@ -3,6 +3,9 @@
 #include "../light/Light.h"
 #include "../sound/Sound.h"
 #include "../energy/Energy.h"
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+#include "OtaAccessPoint.h"
+#endif
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -20,6 +23,9 @@ static BLECharacteristic *mainChar = nullptr;
 static BLECharacteristic *batChar = nullptr;
 static BLECharacteristic *statusChar = nullptr;
 static BLECharacteristic *audioCatalogChar = nullptr;
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+static BLECharacteristic *otaStatusChar = nullptr;
+#endif
 static std::array<uint8_t, 6> lastStatus{};
 static float receivedVolume = 5.0f;
 
@@ -122,6 +128,13 @@ void BleController::applyConfiguration()
     ConfigurationUpdate ConfigUpdate;
     while (receiveConfiguration(ConfigUpdate))
     {
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+        if (ConfigUpdate.hasOtaEnabled)
+            OtaAccessPoint::setEnabled(ConfigUpdate.otaEnabled);
+#else
+        if (ConfigUpdate.hasOtaEnabled)
+            LOG_PRINTLN("[BLE] OTA control is unavailable on this board");
+#endif
         if (ConfigUpdate.hasAudioMode && !sound_.selectEffectIndex(ConfigUpdate.audioModeIndex))
         {
             LOG_PRINTF("[BLE] Audio mode index %d is invalid or could not be loaded\n", ConfigUpdate.audioModeIndex);
@@ -134,13 +147,16 @@ void BleController::applyConfiguration()
             settings.enabled = ConfigUpdate.lightSettings.enabled;
         if (ConfigUpdate.hasLightIntensity)
             settings.intensity = ConfigUpdate.lightSettings.intensity;
+        if (ConfigUpdate.hasLightEffect)
+            settings.effect = ConfigUpdate.lightSettings.effect;
         if (ConfigUpdate.hasLightColor)
         {
             settings.red = ConfigUpdate.lightSettings.red;
             settings.green = ConfigUpdate.lightSettings.green;
             settings.blue = ConfigUpdate.lightSettings.blue;
         }
-        if (ConfigUpdate.hasLightStatus || ConfigUpdate.hasLightIntensity || ConfigUpdate.hasLightColor)
+        if (ConfigUpdate.hasLightStatus || ConfigUpdate.hasLightIntensity || ConfigUpdate.hasLightColor ||
+            ConfigUpdate.hasLightEffect)
         {
             if (!light_.setSettings(settings))
             {
@@ -362,6 +378,18 @@ void publishDeviceStatus(const CommunicationProtocol::DeviceStatus &status)
         statusChar->notify();
 }
 
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+void publishOtaStatus(bool active)
+{
+    if (!otaStatusChar) return;
+    static int lastValue = -1;
+    const uint8_t value = active ? 1 : 0;
+    if (lastValue == value) return;
+    lastValue = value;
+    otaStatusChar->setValue(&value, sizeof(value));
+}
+#endif
+
 bool publishAudioCatalog(const CommunicationProtocol::AudioMode *modes, size_t count)
 {
     if (!audioCatalogChar || !modes || count > CommunicationProtocol::MAX_AUDIO_MODES)
@@ -419,6 +447,12 @@ void bleInit(const char *name, const CommunicationProtocol::DeviceStatus &initia
     audioCatalogChar = service->createCharacteristic(
         CommunicationProtocol::AUDIO_CATALOG_UUID,
         BLECharacteristic::PROPERTY_READ);
+#ifdef VISIOBALL_ESP32_S3_DEVKITC1_V11
+    otaStatusChar = service->createCharacteristic(
+        CommunicationProtocol::OTA_STATUS_UUID,
+        BLECharacteristic::PROPERTY_READ);
+    publishOtaStatus(OtaAccessPoint::active());
+#endif
     publishDeviceStatus(initialStatus);
 
     mainChar->setCallbacks(new CharCallbacks());
